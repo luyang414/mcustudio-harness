@@ -96,12 +96,12 @@ function sha256(input: string | Buffer): string {
   return createHash('sha256').update(input).digest('hex')
 }
 
-function bundle(overrides: Record<string, unknown> = {}, docsOnly = false): { name: string; data: string }[] {
+function bundle(overrides: Record<string, unknown> = {}, docsOnly = false, coverageData = coverage): { name: string; data: string }[] {
   const content = [
     { name: 'SKILL.md', data: `---\nname: ${skillId}\ndescription: Example MCU Skill\n---\n# Demo\n` },
     ...(docsOnly ? [] : [
       { name: 'query.cjs', data: query },
-      { name: coveragePath, data: JSON.stringify(coverage) },
+      { name: coveragePath, data: JSON.stringify(coverageData) },
       { name: manualPath, data: manual },
     ]),
   ]
@@ -212,6 +212,30 @@ describe('知识库 ZIP 导入', () => {
     const installed = pending.install()
     expect(installed.contentFingerprint).toContain('sha256:')
     expect(store.list()).toHaveLength(1)
+  })
+
+  it('从 ZIP 安装没有外设专项覆盖的 MCU 系列基础包', () => {
+    const file = zip(bundle({ capabilities: [] }, false, { ...coverage, items: [], gaps: [] }))
+    const root = roots.at(-1)!
+    const store = new KnowledgeSkillStore({ root: join(root, 'library') })
+    const { directory } = extractKnowledgeZip(file, join(root, 'out'))
+    const pending = prepareKnowledgeSkillInstall(store, directory)
+    expect(pending.preview.capabilities).toEqual([])
+    expect(pending.install()).toMatchObject({ skillId, version: '0.1.0' })
+    expect(store.list()).toHaveLength(1)
+  })
+
+  it.each([
+    ['缺少覆盖清单', bundle({ capabilities: [] }, true), /coverage\.json/u],
+    ['包含外设专项', bundle({ capabilities: [] }), /coverage\.json/u],
+    ['单器件包', bundle({ capabilities: [], target: { kind: 'mcu-device', vendor: 'demo', part: 'DEMO-1' } }), /capabilities/u],
+  ] as const)('拒绝空能力包的无效组合：%s', (_label, files, error) => {
+    const file = zip(files)
+    const root = roots.at(-1)!
+    const store = new KnowledgeSkillStore({ root: join(root, 'library') })
+    const { directory } = extractKnowledgeZip(file, join(root, 'out'))
+    expect(() => prepareKnowledgeSkillInstall(store, directory)).toThrow(error)
+    expect(store.list()).toEqual([])
   })
 
   it('拒绝确认窗口期间换成另一个完全有效的目录版本', () => {

@@ -1,0 +1,1325 @@
+{
+  "ipType": "COMP",
+  "profiles": {
+    "1.0/COMP1": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "InputPlus": {
+              "label": "Input [+]",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "window_mode_comp2",
+                  "label": "Window Mode"
+                },
+                {
+                  "value": "INP0_OPA1_OUT",
+                  "label": "COMP1_IO0 from OPA1 Output"
+                },
+                {
+                  "value": "INP1",
+                  "label": "COMP1_IO1 from PC1",
+                  "signals": [
+                    "INP1"
+                  ]
+                },
+                {
+                  "value": "INP2",
+                  "label": "COMP1_IO2 from PC2",
+                  "signals": [
+                    "INP2"
+                  ]
+                },
+                {
+                  "value": "INP3",
+                  "label": "COMP1_IO3 from PC3",
+                  "signals": [
+                    "INP3"
+                  ]
+                },
+                {
+                  "value": "INP4",
+                  "label": "COMP1_IO4 from PA0",
+                  "signals": [
+                    "INP4"
+                  ]
+                },
+                {
+                  "value": "INP5",
+                  "label": "COMP1_IO5 from PA1",
+                  "signals": [
+                    "INP5"
+                  ]
+                },
+                {
+                  "value": "INP6",
+                  "label": "COMP1_IO6 from PA2",
+                  "signals": [
+                    "INP6"
+                  ]
+                },
+                {
+                  "value": "INP7",
+                  "label": "COMP1_IO7 from PA3",
+                  "signals": [
+                    "INP7"
+                  ]
+                },
+                {
+                  "value": "INP8",
+                  "label": "COMP1_IO8 from PA4",
+                  "signals": [
+                    "INP8"
+                  ]
+                },
+                {
+                  "value": "INP9",
+                  "label": "COMP1_IO9 from PA5",
+                  "signals": [
+                    "INP9"
+                  ]
+                },
+                {
+                  "value": "INP10",
+                  "label": "COMP1_IO10 from PA6",
+                  "signals": [
+                    "INP10"
+                  ]
+                },
+                {
+                  "value": "INP11",
+                  "label": "COMP1_IO11 from PA7",
+                  "signals": [
+                    "INP11"
+                  ]
+                },
+                {
+                  "value": "INP12",
+                  "label": "COMP1_IO12 from PB4",
+                  "signals": [
+                    "INP12"
+                  ]
+                },
+                {
+                  "value": "INP13",
+                  "label": "COMP1_IO13 from PB5",
+                  "signals": [
+                    "INP13"
+                  ]
+                },
+                {
+                  "value": "INP14",
+                  "label": "COMP1_IO14 from PB6",
+                  "signals": [
+                    "INP14"
+                  ]
+                },
+                {
+                  "value": "INP15_DAC1_VIN",
+                  "label": "COMP1_IO15 from DAC1_VIN"
+                }
+              ],
+              "role": "signal-add",
+              "templateInitial": "disable"
+            },
+            "InputMinus": {
+              "label": "Input [-]",
+              "appliesWhen": {
+                "InputPlus": {
+                  "notIn": [
+                    "disable"
+                  ]
+                }
+              },
+              "type": "enum",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "INN0",
+                  "label": "COMP1_IO0 from PA0",
+                  "signals": [
+                    "INN0"
+                  ]
+                },
+                {
+                  "value": "INN1",
+                  "label": "COMP1_IO1 from PA1",
+                  "signals": [
+                    "INN1"
+                  ]
+                },
+                {
+                  "value": "INN2",
+                  "label": "COMP1_IO2 from PA2",
+                  "signals": [
+                    "INN2"
+                  ]
+                },
+                {
+                  "value": "INN3",
+                  "label": "COMP1_IO3 from PA3",
+                  "signals": [
+                    "INN3"
+                  ]
+                },
+                {
+                  "value": "INN4",
+                  "label": "COMP1_IO4 from PA4",
+                  "signals": [
+                    "INN4"
+                  ]
+                },
+                {
+                  "value": "INN5",
+                  "label": "COMP1_IO5 from PA5",
+                  "signals": [
+                    "INN5"
+                  ]
+                },
+                {
+                  "value": "INN6",
+                  "label": "COMP1_IO6 from PA6",
+                  "signals": [
+                    "INN6"
+                  ]
+                },
+                {
+                  "value": "INN7",
+                  "label": "COMP1_IO7 from PA7",
+                  "signals": [
+                    "INN7"
+                  ]
+                },
+                {
+                  "value": "INN8",
+                  "label": "COMP1_IO8 from PC4",
+                  "signals": [
+                    "INN8"
+                  ]
+                },
+                {
+                  "value": "INN9",
+                  "label": "COMP1_IO9 from PC5",
+                  "signals": [
+                    "INN9"
+                  ]
+                },
+                {
+                  "value": "INN10_DAC1_VIN",
+                  "label": "COMP1_IO10 from DAC1_VIN"
+                },
+                {
+                  "value": "INN11_VREFCMP",
+                  "label": "COMP1_IO11 from VREFCMP"
+                },
+                {
+                  "value": "INN12_TS_VIN",
+                  "label": "COMP1_IO12 from TS_VIN"
+                },
+                {
+                  "value": "INN13_VREFINT",
+                  "label": "COMP1_IO13 from VREFINT"
+                },
+                {
+                  "value": "INN14_VREFBUF",
+                  "label": "COMP1_IO14 from VREFBUF"
+                },
+                {
+                  "value": "INN15",
+                  "label": "COMP1_IO15 from PC0",
+                  "signals": [
+                    "INN15"
+                  ]
+                }
+              ],
+              "role": "signal-add",
+              "templateInitial": "disable"
+            },
+            "ExternalOutput": {
+              "label": "External Output",
+              "appliesWhen": {
+                "InputPlus": {
+                  "notIn": [
+                    "disable"
+                  ]
+                },
+                "InputMinus": {
+                  "notIn": [
+                    "disable"
+                  ]
+                }
+              },
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "OUT"
+              ]
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "parameters": {
+            "PowerMode": {
+              "label": "Power Mode",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "high",
+                  "label": "High Speed"
+                },
+                {
+                  "value": "medium",
+                  "label": "Medium Speed"
+                }
+              ],
+              "templateInitial": "high"
+            },
+            "TriggerMode": {
+              "label": "Trigger Mode",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "none",
+                  "label": "None"
+                },
+                {
+                  "value": "it_rising",
+                  "label": "Rising Edge Interrupt"
+                },
+                {
+                  "value": "it_falling",
+                  "label": "Falling Edge Interrupt"
+                },
+                {
+                  "value": "it_rising_falling",
+                  "label": "Rising/Falling Edge Interrupt"
+                },
+                {
+                  "value": "event_rising",
+                  "label": "Rising Edge Event"
+                },
+                {
+                  "value": "event_falling",
+                  "label": "Falling Edge Event"
+                },
+                {
+                  "value": "event_rising_falling",
+                  "label": "Rising/Falling Edge Event"
+                }
+              ],
+              "templateInitial": "none"
+            },
+            "HysteresisLevel": {
+              "label": "Hysteresis Level",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "enable",
+                  "label": "Enable"
+                }
+              ],
+              "templateInitial": "disable"
+            },
+            "OutputPolarity": {
+              "label": "Output Polarity",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "noninverted",
+                  "label": "Not Inverted"
+                },
+                {
+                  "value": "inverted",
+                  "label": "Inverted"
+                }
+              ],
+              "templateInitial": "noninverted"
+            },
+            "DigitalFilter": {
+              "label": "Digital Filter",
+              "type": "integer",
+              "min": 0,
+              "max": 65535,
+              "templateInitial": 0
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      },
+      "hints": [
+        {
+          "scope": "COMP",
+          "text": "当前查询未覆盖这些字段的条件或范围。请按实际使用模式，核对包内参考手册、SDK 头文件和对应例程：Parameter.VrefSource、Parameter.VrefDivision",
+          "basis": [
+            "参考手册 COMP 章节",
+            "SDK COMP 头文件和例程"
+          ]
+        }
+      ]
+    },
+    "1.0/COMP2": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "InputPlus": {
+              "label": "Input [+]",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "window_mode_comp1",
+                  "label": "Window Mode"
+                },
+                {
+                  "value": "INP0",
+                  "label": "COMP2_IO0 from PA0",
+                  "signals": [
+                    "INP0"
+                  ]
+                },
+                {
+                  "value": "INP1",
+                  "label": "COMP2_IO1 from PA1",
+                  "signals": [
+                    "INP1"
+                  ]
+                },
+                {
+                  "value": "INP2",
+                  "label": "COMP2_IO2 from PA2",
+                  "signals": [
+                    "INP2"
+                  ]
+                },
+                {
+                  "value": "INP3",
+                  "label": "COMP2_IO3 from PA3",
+                  "signals": [
+                    "INP3"
+                  ]
+                },
+                {
+                  "value": "INP4",
+                  "label": "COMP2_IO4 from PA4",
+                  "signals": [
+                    "INP4"
+                  ]
+                },
+                {
+                  "value": "INP5",
+                  "label": "COMP2_IO5 from PA5",
+                  "signals": [
+                    "INP5"
+                  ]
+                },
+                {
+                  "value": "INP6",
+                  "label": "COMP2_IO6 from PB1",
+                  "signals": [
+                    "INP6"
+                  ]
+                },
+                {
+                  "value": "INP7",
+                  "label": "COMP2_IO7 from PB2",
+                  "signals": [
+                    "INP7"
+                  ]
+                },
+                {
+                  "value": "INP8",
+                  "label": "COMP2_IO8 from PB10",
+                  "signals": [
+                    "INP8"
+                  ]
+                },
+                {
+                  "value": "INP9_OPA2_OUT",
+                  "label": "COMP2_IO9 from OPA2 Output"
+                },
+                {
+                  "value": "INP10",
+                  "label": "COMP2_IO10 from PB13",
+                  "signals": [
+                    "INP10"
+                  ]
+                },
+                {
+                  "value": "INP11",
+                  "label": "COMP2_IO11 from PB14",
+                  "signals": [
+                    "INP11"
+                  ]
+                },
+                {
+                  "value": "INP12",
+                  "label": "COMP2_IO12 from PB4",
+                  "signals": [
+                    "INP12"
+                  ]
+                },
+                {
+                  "value": "INP13",
+                  "label": "COMP2_IO13 from PB6",
+                  "signals": [
+                    "INP14"
+                  ]
+                },
+                {
+                  "value": "INP14",
+                  "label": "COMP2_IO14 from PB7",
+                  "signals": [
+                    "INP15"
+                  ]
+                },
+                {
+                  "value": "INP15_DAC2_VIN",
+                  "label": "COMP2_IO15 from DAC2_VIN"
+                }
+              ],
+              "role": "signal-add",
+              "templateInitial": "disable"
+            },
+            "InputMinus": {
+              "label": "Input [-]",
+              "appliesWhen": {
+                "InputPlus": {
+                  "notIn": [
+                    "disable"
+                  ]
+                }
+              },
+              "type": "enum",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "INN0",
+                  "label": "COMP2_IO0 from PC0",
+                  "signals": [
+                    "INN0"
+                  ]
+                },
+                {
+                  "value": "INN1",
+                  "label": "COMP2_IO1 from PC1",
+                  "signals": [
+                    "INN1"
+                  ]
+                },
+                {
+                  "value": "INN2",
+                  "label": "COMP2_IO2 from PC2",
+                  "signals": [
+                    "INN2"
+                  ]
+                },
+                {
+                  "value": "INN3",
+                  "label": "COMP2_IO3 from PC3",
+                  "signals": [
+                    "INN3"
+                  ]
+                },
+                {
+                  "value": "INN4",
+                  "label": "COMP2_IO4 from PA0",
+                  "signals": [
+                    "INN4"
+                  ]
+                },
+                {
+                  "value": "INN5",
+                  "label": "COMP2_IO5 from PA1",
+                  "signals": [
+                    "INN5"
+                  ]
+                },
+                {
+                  "value": "INN6",
+                  "label": "COMP2_IO6 from PB0",
+                  "signals": [
+                    "INN6"
+                  ]
+                },
+                {
+                  "value": "INN7",
+                  "label": "COMP2_IO7 from PB1",
+                  "signals": [
+                    "INN7"
+                  ]
+                },
+                {
+                  "value": "INN8",
+                  "label": "COMP2_IO8 from PB2",
+                  "signals": [
+                    "INN8"
+                  ]
+                },
+                {
+                  "value": "INN9",
+                  "label": "COMP2_IO9 from PB3",
+                  "signals": [
+                    "INN9"
+                  ]
+                },
+                {
+                  "value": "INN10_DAC2_VIN",
+                  "label": "COMP2_IO10 from DAC2_VIN"
+                },
+                {
+                  "value": "INN11_VREFCMP",
+                  "label": "COMP2_IO11 from VREFCMP"
+                },
+                {
+                  "value": "INN12_TS_VIN",
+                  "label": "COMP2_IO12 from TS_VIN"
+                },
+                {
+                  "value": "INN13_VREFINT",
+                  "label": "COMP2_IO13 from VREFINT"
+                },
+                {
+                  "value": "INN14_VREFBUF",
+                  "label": "COMP2_IO14 from VREFBUF"
+                },
+                {
+                  "value": "INN15",
+                  "label": "COMP2_IO15 from PB12",
+                  "signals": [
+                    "INN15"
+                  ]
+                }
+              ],
+              "role": "signal-add",
+              "templateInitial": "disable"
+            },
+            "ExternalOutput": {
+              "label": "External Output",
+              "appliesWhen": {
+                "InputPlus": {
+                  "notIn": [
+                    "disable"
+                  ]
+                },
+                "InputMinus": {
+                  "notIn": [
+                    "disable"
+                  ]
+                }
+              },
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "OUT"
+              ]
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "parameters": {
+            "PowerMode": {
+              "label": "Power Mode",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "high",
+                  "label": "High Speed"
+                },
+                {
+                  "value": "medium",
+                  "label": "Medium Speed"
+                }
+              ],
+              "templateInitial": "high"
+            },
+            "TriggerMode": {
+              "label": "Trigger Mode",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "none",
+                  "label": "None"
+                },
+                {
+                  "value": "it_rising",
+                  "label": "Rising Edge Interrupt"
+                },
+                {
+                  "value": "it_falling",
+                  "label": "Falling Edge Interrupt"
+                },
+                {
+                  "value": "it_rising_falling",
+                  "label": "Rising/Falling Edge Interrupt"
+                },
+                {
+                  "value": "event_rising",
+                  "label": "Rising Edge Event"
+                },
+                {
+                  "value": "event_falling",
+                  "label": "Falling Edge Event"
+                },
+                {
+                  "value": "event_rising_falling",
+                  "label": "Rising/Falling Edge Event"
+                }
+              ],
+              "templateInitial": "none"
+            },
+            "HysteresisLevel": {
+              "label": "Hysteresis Level",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "enable",
+                  "label": "Enable"
+                }
+              ],
+              "templateInitial": "disable"
+            },
+            "OutputPolarity": {
+              "label": "Output Polarity",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "noninverted",
+                  "label": "Not Inverted"
+                },
+                {
+                  "value": "inverted",
+                  "label": "Inverted"
+                }
+              ],
+              "templateInitial": "noninverted"
+            },
+            "DigitalFilter": {
+              "label": "Digital Filter",
+              "type": "integer",
+              "min": 0,
+              "max": 65535,
+              "templateInitial": 0
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      },
+      "hints": [
+        {
+          "scope": "COMP",
+          "text": "当前查询未覆盖这些字段的条件或范围。请按实际使用模式，核对包内参考手册、SDK 头文件和对应例程：Parameter.VrefSource、Parameter.VrefDivision",
+          "basis": [
+            "参考手册 COMP 章节",
+            "SDK COMP 头文件和例程"
+          ]
+        }
+      ]
+    },
+    "1.0/COMP3": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "InputPlus": {
+              "label": "Input [+]",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "INP0",
+                  "label": "COMP3_IO0 from PA5",
+                  "signals": [
+                    "INP0"
+                  ]
+                },
+                {
+                  "value": "INP1",
+                  "label": "COMP3_IO1 from PB1",
+                  "signals": [
+                    "INP1"
+                  ]
+                },
+                {
+                  "value": "INP2",
+                  "label": "COMP3_IO2 from PB11",
+                  "signals": [
+                    "INP2"
+                  ]
+                },
+                {
+                  "value": "INP3",
+                  "label": "COMP3_IO3 from PB14",
+                  "signals": [
+                    "INP3"
+                  ]
+                },
+                {
+                  "value": "INP4_OPA3_OUT",
+                  "label": "COMP3_IO4 from OPA3 Output"
+                },
+                {
+                  "value": "INP5_DAC1_VIN",
+                  "label": "COMP3_IO5 from DAC1_VIN"
+                },
+                {
+                  "value": "INP6_DAC2_VIN",
+                  "label": "COMP3_IO6 from DAC2_VIN"
+                }
+              ],
+              "role": "signal-add",
+              "templateInitial": "disable"
+            },
+            "InputMinus": {
+              "label": "Input [-]",
+              "appliesWhen": {
+                "InputPlus": {
+                  "notIn": [
+                    "disable"
+                  ]
+                }
+              },
+              "type": "enum",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "INN0",
+                  "label": "COMP3_IO0 from PA5",
+                  "signals": [
+                    "INN0"
+                  ]
+                },
+                {
+                  "value": "INN1",
+                  "label": "COMP3_IO1 from PB1",
+                  "signals": [
+                    "INN1"
+                  ]
+                },
+                {
+                  "value": "INN2",
+                  "label": "COMP3_IO2 from PB11",
+                  "signals": [
+                    "INN2"
+                  ]
+                },
+                {
+                  "value": "INN3",
+                  "label": "COMP3_IO3 from PB14",
+                  "signals": [
+                    "INN3"
+                  ]
+                },
+                {
+                  "value": "INN4",
+                  "label": "COMP3_IO4 from PC7",
+                  "signals": [
+                    "INN4"
+                  ]
+                },
+                {
+                  "value": "INN5_DAC1_VIN",
+                  "label": "COMP3_IO5 from DAC1_VIN"
+                },
+                {
+                  "value": "INN6_DAC2_VIN",
+                  "label": "COMP3_IO6 from DAC2_VIN"
+                },
+                {
+                  "value": "INN7_TS_VIN",
+                  "label": "COMP3_IO7 from TS_VIN"
+                },
+                {
+                  "value": "INN8_VREFINT",
+                  "label": "COMP3_IO8 from VREFINT"
+                }
+              ],
+              "role": "signal-add",
+              "templateInitial": "disable"
+            },
+            "ExternalOutput": {
+              "label": "External Output",
+              "appliesWhen": {
+                "InputPlus": {
+                  "notIn": [
+                    "disable"
+                  ]
+                },
+                "InputMinus": {
+                  "notIn": [
+                    "disable"
+                  ]
+                }
+              },
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "OUT"
+              ]
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "parameters": {
+            "PowerMode": {
+              "label": "Power Mode",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "high",
+                  "label": "High Speed"
+                },
+                {
+                  "value": "medium",
+                  "label": "Medium Speed"
+                }
+              ],
+              "templateInitial": "high"
+            },
+            "TriggerMode": {
+              "label": "Trigger Mode",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "none",
+                  "label": "None"
+                },
+                {
+                  "value": "it_rising",
+                  "label": "Rising Edge Interrupt"
+                },
+                {
+                  "value": "it_falling",
+                  "label": "Falling Edge Interrupt"
+                },
+                {
+                  "value": "it_rising_falling",
+                  "label": "Rising/Falling Edge Interrupt"
+                },
+                {
+                  "value": "event_rising",
+                  "label": "Rising Edge Event"
+                },
+                {
+                  "value": "event_falling",
+                  "label": "Falling Edge Event"
+                },
+                {
+                  "value": "event_rising_falling",
+                  "label": "Rising/Falling Edge Event"
+                }
+              ],
+              "templateInitial": "none"
+            },
+            "HysteresisLevel": {
+              "label": "Hysteresis Level",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "enable",
+                  "label": "Enable"
+                }
+              ],
+              "templateInitial": "disable"
+            },
+            "OutputPolarity": {
+              "label": "Output Polarity",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "noninverted",
+                  "label": "Not Inverted"
+                },
+                {
+                  "value": "inverted",
+                  "label": "Inverted"
+                }
+              ],
+              "templateInitial": "noninverted"
+            },
+            "DigitalFilter": {
+              "label": "Digital Filter",
+              "type": "integer",
+              "min": 0,
+              "max": 65535,
+              "templateInitial": 0
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      },
+      "hints": [
+        {
+          "scope": "COMP",
+          "text": "当前查询未覆盖这些字段的条件或范围。请按实际使用模式，核对包内参考手册、SDK 头文件和对应例程：Parameter.VrefSource、Parameter.VrefDivision",
+          "basis": [
+            "参考手册 COMP 章节",
+            "SDK COMP 头文件和例程"
+          ]
+        }
+      ]
+    },
+    "1.0/COMP3/QFN32": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "InputPlus": {
+              "label": "Input [+]",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "INP0",
+                  "label": "COMP3_IO0 from PA5",
+                  "signals": [
+                    "INP0"
+                  ]
+                },
+                {
+                  "value": "INP1",
+                  "label": "COMP3_IO1 from PB1",
+                  "signals": [
+                    "INP1"
+                  ]
+                },
+                {
+                  "value": "INP2",
+                  "label": "COMP3_IO2 from PB11",
+                  "signals": [
+                    "INP2"
+                  ]
+                },
+                {
+                  "value": "INP3",
+                  "label": "COMP3_IO3 from PB14",
+                  "signals": [
+                    "INP3"
+                  ]
+                },
+                {
+                  "value": "INP5_DAC1_VIN",
+                  "label": "COMP3_IO5 from DAC1_VIN"
+                },
+                {
+                  "value": "INP6_DAC2_VIN",
+                  "label": "COMP3_IO6 from DAC2_VIN"
+                }
+              ],
+              "role": "signal-add",
+              "templateInitial": "disable"
+            },
+            "InputMinus": {
+              "label": "Input [-]",
+              "appliesWhen": {
+                "InputPlus": {
+                  "notIn": [
+                    "disable"
+                  ]
+                }
+              },
+              "type": "enum",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "INN0",
+                  "label": "COMP3_IO0 from PA5",
+                  "signals": [
+                    "INN0"
+                  ]
+                },
+                {
+                  "value": "INN1",
+                  "label": "COMP3_IO1 from PB1",
+                  "signals": [
+                    "INN1"
+                  ]
+                },
+                {
+                  "value": "INN2",
+                  "label": "COMP3_IO2 from PB11",
+                  "signals": [
+                    "INN2"
+                  ]
+                },
+                {
+                  "value": "INN3",
+                  "label": "COMP3_IO3 from PB14",
+                  "signals": [
+                    "INN3"
+                  ]
+                },
+                {
+                  "value": "INN4",
+                  "label": "COMP3_IO4 from PC7",
+                  "signals": [
+                    "INN4"
+                  ]
+                },
+                {
+                  "value": "INN5_DAC1_VIN",
+                  "label": "COMP3_IO5 from DAC1_VIN"
+                },
+                {
+                  "value": "INN6_DAC2_VIN",
+                  "label": "COMP3_IO6 from DAC2_VIN"
+                },
+                {
+                  "value": "INN7_TS_VIN",
+                  "label": "COMP3_IO7 from TS_VIN"
+                },
+                {
+                  "value": "INN8_VREFINT",
+                  "label": "COMP3_IO8 from VREFINT"
+                }
+              ],
+              "role": "signal-add",
+              "templateInitial": "disable"
+            },
+            "ExternalOutput": {
+              "label": "External Output",
+              "appliesWhen": {
+                "InputPlus": {
+                  "notIn": [
+                    "disable"
+                  ]
+                },
+                "InputMinus": {
+                  "notIn": [
+                    "disable"
+                  ]
+                }
+              },
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "OUT"
+              ]
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "parameters": {
+            "PowerMode": {
+              "label": "Power Mode",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "high",
+                  "label": "High Speed"
+                },
+                {
+                  "value": "medium",
+                  "label": "Medium Speed"
+                }
+              ],
+              "templateInitial": "high"
+            },
+            "TriggerMode": {
+              "label": "Trigger Mode",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "none",
+                  "label": "None"
+                },
+                {
+                  "value": "it_rising",
+                  "label": "Rising Edge Interrupt"
+                },
+                {
+                  "value": "it_falling",
+                  "label": "Falling Edge Interrupt"
+                },
+                {
+                  "value": "it_rising_falling",
+                  "label": "Rising/Falling Edge Interrupt"
+                },
+                {
+                  "value": "event_rising",
+                  "label": "Rising Edge Event"
+                },
+                {
+                  "value": "event_falling",
+                  "label": "Falling Edge Event"
+                },
+                {
+                  "value": "event_rising_falling",
+                  "label": "Rising/Falling Edge Event"
+                }
+              ],
+              "templateInitial": "none"
+            },
+            "HysteresisLevel": {
+              "label": "Hysteresis Level",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "enable",
+                  "label": "Enable"
+                }
+              ],
+              "templateInitial": "disable"
+            },
+            "OutputPolarity": {
+              "label": "Output Polarity",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "noninverted",
+                  "label": "Not Inverted"
+                },
+                {
+                  "value": "inverted",
+                  "label": "Inverted"
+                }
+              ],
+              "templateInitial": "noninverted"
+            },
+            "DigitalFilter": {
+              "label": "Digital Filter",
+              "type": "integer",
+              "min": 0,
+              "max": 65535,
+              "templateInitial": 0
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      },
+      "hints": [
+        {
+          "scope": "COMP",
+          "text": "当前查询未覆盖这些字段的条件或范围。请按实际使用模式，核对包内参考手册、SDK 头文件和对应例程：Parameter.VrefSource、Parameter.VrefDivision",
+          "basis": [
+            "参考手册 COMP 章节",
+            "SDK COMP 头文件和例程"
+          ]
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,345 @@
+{
+  "ipType": "DC",
+  "profiles": {
+    "1.0": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "Interface": {
+              "label": "Interface",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "DBI",
+                  "label": "DBI",
+                  "signals": [
+                    "=DBI_CS",
+                    "=DBI_RS",
+                    "=DBI_WR",
+                    "=DBI_RD",
+                    "=DBI_RESET",
+                    "=DBI_TE"
+                  ]
+                },
+                {
+                  "value": "DPI",
+                  "label": "DPI",
+                  "signals": [
+                    "=LCD_CLK",
+                    "=LCD_HSYNC",
+                    "=LCD_VSYNC",
+                    "=LCD_DE"
+                  ]
+                },
+                {
+                  "value": "DPI_MIPI",
+                  "label": "DPI-MIPI DSI/LVDS"
+                },
+                {
+                  "value": "QSPI",
+                  "label": "QSPI",
+                  "signals": [
+                    "=QSPI_D_CS",
+                    "=QSPI_D_CLK",
+                    "=QSPI_D_IO0",
+                    "=QSPI_D_IO1",
+                    "=QSPI_D_IO2",
+                    "=QSPI_D_IO3",
+                    "=QSPI_D_DC",
+                    "=QSPI_D_RST",
+                    "=QSPI_D_SI"
+                  ]
+                }
+              ],
+              "role": "signal-add"
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "parameters": {
+            "Dither": {
+              "label": "Dither Mode",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "18BIT",
+                  "label": "18-bit"
+                },
+                {
+                  "value": "16BIT",
+                  "label": "16-bit"
+                },
+                {
+                  "value": "15BIT",
+                  "label": "15-bit"
+                }
+              ],
+              "templateInitial": "disable"
+            },
+            "DBIFormat": {
+              "label": "DBI Format",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "DC_DBI_FORMAT_RGB332",
+                  "label": "RGB332"
+                },
+                {
+                  "value": "DC_DBI_FORMAT_RGB444",
+                  "label": "RGB444"
+                },
+                {
+                  "value": "DC_DBI_FORMAT_RGB565",
+                  "label": "RGB565"
+                },
+                {
+                  "value": "DC_DBI_FORMAT_RGB666_OPT1",
+                  "label": "RGB666 Opt1"
+                },
+                {
+                  "value": "DC_DBI_FORMAT_RGB666_OPT2",
+                  "label": "RGB666 Opt2"
+                },
+                {
+                  "value": "DC_DBI_FORMAT_RGB888_OPT1",
+                  "label": "RGB888 Opt1"
+                },
+                {
+                  "value": "DC_DBI_FORMAT_RGB888_OPT2",
+                  "label": "RGB888 Opt2"
+                }
+              ],
+              "templateInitial": "DC_DBI_FORMAT_RGB565",
+              "appliesWhen": {
+                "Interface": {
+                  "eq": "DBI"
+                }
+              }
+            },
+            "DBICSManagement": {
+              "label": "DBI CS Management",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "DC_CS_HARD",
+                  "label": "Hardware"
+                },
+                {
+                  "value": "DC_CS_SOFT",
+                  "label": "Software"
+                }
+              ],
+              "templateInitial": "DC_CS_SOFT",
+              "appliesWhen": {
+                "Interface": {
+                  "eq": "DBI"
+                }
+              }
+            },
+            "DBICSPolarity": {
+              "label": "DBI CS Polarity",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "DC_CS_POL_LOW",
+                  "label": "Low"
+                },
+                {
+                  "value": "DC_CS_POL_HIGH",
+                  "label": "High"
+                }
+              ],
+              "templateInitial": "DC_CS_POL_LOW",
+              "appliesWhen": {
+                "Interface": {
+                  "eq": "DBI"
+                }
+              }
+            },
+            "DBIFrameInterval": {
+              "label": "DBI Frame Interval (lines)",
+              "type": "integer",
+              "min": 0,
+              "max": 65535,
+              "templateInitial": 30,
+              "appliesWhen": {
+                "Interface": {
+                  "eq": "DBI"
+                }
+              }
+            },
+            "DBILineInterval": {
+              "label": "DBI Line Interval (pixel clk)",
+              "type": "integer",
+              "min": 0,
+              "max": 65535,
+              "templateInitial": 0,
+              "appliesWhen": {
+                "Interface": {
+                  "eq": "DBI"
+                }
+              }
+            },
+            "QSPIFormat": {
+              "label": "QSPI Format",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "DC_QSPI_FORMAT_RGB444",
+                  "label": "RGB444"
+                },
+                {
+                  "value": "DC_QSPI_FORMAT_RGB565",
+                  "label": "RGB565"
+                },
+                {
+                  "value": "DC_QSPI_FORMAT_RGB666",
+                  "label": "RGB666"
+                },
+                {
+                  "value": "DC_QSPI_FORMAT_RGB888",
+                  "label": "RGB888"
+                }
+              ],
+              "templateInitial": "DC_QSPI_FORMAT_RGB565",
+              "appliesWhen": {
+                "Interface": {
+                  "eq": "QSPI"
+                }
+              }
+            },
+            "QSPICSManagement": {
+              "label": "QSPI CS Management",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "DC_CS_HARD",
+                  "label": "Hardware"
+                },
+                {
+                  "value": "DC_CS_SOFT",
+                  "label": "Software"
+                }
+              ],
+              "templateInitial": "DC_CS_HARD",
+              "appliesWhen": {
+                "Interface": {
+                  "eq": "QSPI"
+                }
+              }
+            },
+            "QSPICSPolarity": {
+              "label": "QSPI CS Polarity",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "DC_CS_POL_LOW",
+                  "label": "Low"
+                },
+                {
+                  "value": "DC_CS_POL_HIGH",
+                  "label": "High"
+                }
+              ],
+              "templateInitial": "DC_CS_POL_LOW",
+              "appliesWhen": {
+                "Interface": {
+                  "eq": "QSPI"
+                }
+              }
+            },
+            "QSPICLKPolarity": {
+              "label": "QSPI Clock Polarity",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "DC_QSPI_POLARITY_LOW",
+                  "label": "Low"
+                },
+                {
+                  "value": "DC_QSPI_POLARITY_HIGH",
+                  "label": "High"
+                }
+              ],
+              "templateInitial": "DC_QSPI_POLARITY_LOW",
+              "appliesWhen": {
+                "Interface": {
+                  "eq": "QSPI"
+                }
+              }
+            },
+            "QSPICLKPhase": {
+              "label": "QSPI Clock Phase",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "DC_QSPI_PHASE_1EDGE",
+                  "label": "1 Edge"
+                },
+                {
+                  "value": "DC_QSPI_PHASE_2EDGE",
+                  "label": "2 Edge"
+                }
+              ],
+              "templateInitial": "DC_QSPI_PHASE_1EDGE",
+              "appliesWhen": {
+                "Interface": {
+                  "eq": "QSPI"
+                }
+              }
+            },
+            "QSPIDDRMode": {
+              "label": "QSPI DDR Mode",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "DC_QSPI_DDR_DISABLE",
+                  "label": "Disable"
+                },
+                {
+                  "value": "DC_QSPI_DDR_ENABLE",
+                  "label": "Enable"
+                }
+              ],
+              "templateInitial": "DC_QSPI_DDR_DISABLE",
+              "appliesWhen": {
+                "Interface": {
+                  "eq": "QSPI"
+                }
+              }
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    }
+  }
+}

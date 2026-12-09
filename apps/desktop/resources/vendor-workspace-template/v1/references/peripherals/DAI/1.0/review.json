@@ -1,0 +1,52 @@
+{
+  "ipType": "DAI",
+  "version": "1.0",
+  "sources": [
+    {
+      "path": "v3/ips/DAI/ui/1.0.cjs",
+      "sha256": "edc8eeea43fcaa1ea6993ed763550f220c2b78043ba3c3becb2d372be9723777"
+    }
+  ],
+  "gaps": [
+    {
+      "profile": "1.0",
+      "field": "Parameter.AdvancedParameters.TargetLevel",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.AdvancedParameters.MaxGain",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.AdvancedParameters.MinGain",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.AdvancedParameters.AttackTime",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.AdvancedParameters.DecayTime",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.AdvancedParameters.HoldTime",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.AdvancedParameters.NGThreshold",
+      "reason": "dynamic_condition"
+    }
+  ],
+  "differences": {
+    "added": [],
+    "removed": [],
+    "changed": []
+  }
+}

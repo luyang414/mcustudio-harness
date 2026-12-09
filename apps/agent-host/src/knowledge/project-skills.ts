@@ -12,6 +12,7 @@ import {
   readdirSync,
 } from 'node:fs'
 import { isAbsolute, join, relative } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 
 export const PROJECT_SKILL_FORMAT = 'mcustudio-knowledge-skill/0.1'
 export const PROJECT_SKILL_ID = /^kb-(?:mcu|motor|display|sensor|power|rf|board|protocol)-[a-z0-9-]+$/u
@@ -22,6 +23,9 @@ const MAX_ENTRIES = 10_000
 const MAX_FILE_BYTES = 256 * 1024 * 1024
 const MAX_TOTAL_BYTES = 512 * 1024 * 1024
 const COVERAGE_PATH = 'references/knowledge/coverage.json'
+const BASE_MANIFEST_PATH = 'references/knowledge/base-package-manifest.json'
+const BASE_IPS_PATH = 'references/knowledge/base-package-ips.json'
+const CHUNKS_PATH = 'references/sources/chunks.jsonl'
 
 export interface ProjectSkillFile {
   readonly path: string
@@ -77,10 +81,12 @@ export interface ProjectSkillCoverage {
     readonly ipType: string
     readonly status: string
     readonly parts: readonly string[]
+    readonly instances?: readonly string[]
     readonly scope: string
     readonly gaps: readonly string[]
   }[]
   readonly gaps: readonly string[]
+  readonly basePackage?: { readonly packageId: string; readonly version: string; readonly contentFingerprint: string }
 }
 
 interface ReadProjectSkillManifest {
@@ -251,15 +257,78 @@ function readCoverage(bytes: Buffer): ProjectSkillCoverage {
   const items = value['items'].map(item => {
     if (!isRecord(item) || !isText(item['ipType']) || !isText(item['status']) || !isTextList(item['parts'])
       || !isText(item['scope']) || !isTextList(item['gaps'])) fail('coverage.json contains an invalid item')
-    return { ipType: item['ipType'], status: item['status'], parts: item['parts'], scope: item['scope'], gaps: item['gaps'] }
+    const instances = item['instances']
+    return { ipType: item['ipType'], status: item['status'], parts: item['parts'], scope: item['scope'], gaps: item['gaps'],
+      ...(isTextList(instances) ? { instances } : {}),
+    }
   })
-  return { items, gaps: value['gaps'] }
+  const base = value['basePackage']
+  if (base === undefined) return { items, gaps: value['gaps'] }
+  if (!isRecord(base) || !isText(base['packageId']) || typeof base['version'] !== 'string' || !PROJECT_SKILL_VERSION.test(base['version'])
+    || typeof base['contentFingerprint'] !== 'string' || !SHA.test(base['contentFingerprint'])) fail('coverage base package is invalid')
+  return { items, gaps: value['gaps'], basePackage: {
+    packageId: base['packageId'], version: base['version'], contentFingerprint: base['contentFingerprint'],
+  } }
+}
+
+function verifyBaseManifest(files: ReadonlyMap<string, Buffer>,
+  coverage: ProjectSkillCoverage | undefined, candidate: ProjectSkillManifest): void {
+  const bytes = files.get(BASE_MANIFEST_PATH)
+  const binding = coverage?.basePackage
+  if (bytes === undefined && binding === undefined) return
+  if (bytes === undefined || binding === undefined) fail('the peripheral package needs both a base package binding and its manifest')
+  const base = readJson(bytes, BASE_MANIFEST_PATH)
+  if (!isRecord(base)) fail('base package manifest must be an object')
+  const { content_fingerprint: fingerprint, ...payload } = base
+  const target = base['target']
+  const parts = [...new Set(coverage?.items.flatMap(item => item.parts))]
+  const part = parts[0]
+  if (fingerprint !== binding.contentFingerprint || projectSkillDigest(payload) !== fingerprint
+    || base['package_id'] !== binding.packageId || base['package_id'] !== candidate.package_id
+    || base['version'] !== binding.version || !isRecord(target) || target['series'] !== candidate.target['series']
+    || !Array.isArray(target['parts']) || parts.length !== 1 || part === undefined || !target['parts'].includes(part)
+    || !Array.isArray(base['capabilities']) || base['capabilities'].length !== 0
+    || !Array.isArray(base['files'])) fail('base package manifest does not match the peripheral binding')
+  const published = new Map(candidate.files.map(file => [file.path, file]))
+  const ipsPath = `references/knowledge/devices/${part}/ips.json`
+  const chunks = files.get(CHUNKS_PATH)
+  const overlay = new Set([
+    'SKILL.md', 'references/query-contract.md', 'references/sources/manifest.json',
+    'references/knowledge/manifest.json', COVERAGE_PATH, 'references/knowledge/evidence-map.json',
+  ])
+  for (const row of base['files'] as unknown[]) {
+    if (!isRecord(row) || typeof row['path'] !== 'string' || !isProjectSkillRelativePath(row['path'])) fail('invalid base package file entry')
+    if (overlay.has(row['path'])) continue
+    if (row['path'] === CHUNKS_PATH && chunks !== undefined && typeof row['bytes'] === 'number' && row['bytes'] <= chunks.length
+      && sha256(chunks.subarray(0, row['bytes'])) === row['sha256']) continue
+    if (row['path'] === ipsPath) {
+      const instances = [...new Set(coverage?.items.flatMap(item => item.instances ?? []))]
+      const before = files.get(BASE_IPS_PATH)
+      const after = files.get(ipsPath)
+      if (instances.length !== 1 || before === undefined || after === undefined
+        || before.length !== row['bytes'] || sha256(before) !== row['sha256']) fail(`missing or invalid base instance data: ${ipsPath}`)
+      const shared = (input: Buffer) => {
+        const data = readJson(input, ipsPath)
+        const instance = isRecord(data) && isRecord(data['instances']) ? data['instances'][instances[0]!] : undefined
+        if (!isRecord(instance)) fail(`invalid peripheral instance data: ${ipsPath}`)
+        delete instance['profile']
+        delete instance['guide']
+        return data
+      }
+      if (!isDeepStrictEqual(shared(before), shared(after))) fail(`inherited instance data differs from base package: ${ipsPath}`)
+      continue
+    }
+    const file = published.get(row['path'])
+    if (file === undefined || file.bytes !== row['bytes'] || file.sha256 !== row['sha256']) fail(`inherited file differs from base package: ${row['path']}`)
+  }
 }
 
 function verifyTree(directory: string, manifest: ProjectSkillManifest): ProjectSkillCoverage | undefined {
   const declared = new Map(manifest.files.map(file => [file.path, file]))
   let count = 0
   let coverage: ProjectSkillCoverage | undefined
+  const inheritanceFiles = new Map<string, Buffer>()
+  const hasBaseManifest = declared.has(BASE_MANIFEST_PATH)
   const visit = (current: string): void => {
     for (const entry of readdirSync(current, { withFileTypes: true })) {
       count += 1
@@ -281,11 +350,14 @@ function verifyTree(directory: string, manifest: ProjectSkillManifest): ProjectS
       if (bytes.length !== expected.bytes || sha256(bytes) !== expected.sha256) fail(`digest mismatch: ${path}`)
       if (path === 'SKILL.md' && readSkillName(bytes.toString('utf8')) !== manifest.skill_id) fail('SKILL.md name does not match skill_id')
       if (path === COVERAGE_PATH) coverage = readCoverage(bytes)
+      if (hasBaseManifest && (path === BASE_MANIFEST_PATH || path === BASE_IPS_PATH || path === CHUNKS_PATH
+        || /^references\/knowledge\/devices\/[^/]+\/ips\.json$/u.test(path))) inheritanceFiles.set(path, bytes)
       declared.delete(path)
     }
   }
   visit(directory)
   if (declared.size > 0) fail(`missing declared file: ${[...declared.keys()][0]}`)
+  verifyBaseManifest(inheritanceFiles, coverage, manifest)
   return coverage
 }
 

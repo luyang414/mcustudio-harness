@@ -1,0 +1,86 @@
+{
+  "ipType": "SPI",
+  "version": "3.0",
+  "sources": [
+    {
+      "path": "v3/ips/SPI/ui/3.0.cjs",
+      "sha256": "5f80adad7ae7c9a0fa3e598315a559bebd0e57d64910b96daa4b3d7c0d127b31"
+    }
+  ],
+  "gaps": [
+    {
+      "profile": "3.0",
+      "field": "MODE.NSSMode",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          {
+            "value": "HardInput",
+            "signals": [
+              "NSS"
+            ]
+          },
+          {
+            "value": "HardOutput",
+            "signals": [
+              "NSS"
+            ]
+          }
+        ],
+        "appliesWhen": {
+          "Mode": {
+            "notIn": [
+              "disable"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "profile": "3.0",
+      "field": "Parameter.ClockParameters.BaudRatePrescaler",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "DIV2",
+          "DIV4",
+          "DIV8",
+          "DIV16",
+          "DIV32",
+          "DIV64",
+          "DIV128",
+          "DIV256"
+        ]
+      }
+    },
+    {
+      "profile": "3.0",
+      "field": "Parameter.ClockParameters.CLKPolarity",
+      "reason": "initial_value_requires_review"
+    },
+    {
+      "profile": "3.0",
+      "field": "Parameter.AdvancedParameters.CRCPolynomial",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "input",
+        "appliesWhen": {
+          "CRCCalculation": {
+            "eq": "Enable"
+          }
+        }
+      }
+    }
+  ],
+  "differences": {
+    "added": [
+      "Parameter.BasicParameters.FrameFormat",
+      "Parameter.ClockParameters.SampleSelect"
+    ],
+    "removed": [],
+    "changed": []
+  }
+}

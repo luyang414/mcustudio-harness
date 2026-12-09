@@ -1,0 +1,443 @@
+{
+  "ipType": "DAC",
+  "profiles": {
+    "5.0": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "Enable1": {
+              "label": "OUT1 Configuration",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "=DAC_OUT1"
+              ]
+            },
+            "Enable2": {
+              "label": "OUT2 Configuration",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "=DAC_OUT2"
+              ]
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "parameters": {},
+          "groups": {
+            "Out1Configuration": {
+              "label": "DAC Out1 Settings",
+              "parameters": {
+                "VrefSelect1": {
+                  "label": "Vref Source",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "vcc",
+                      "label": "VCC"
+                    },
+                    {
+                      "value": "vrefbuf",
+                      "label": "VREFBUF"
+                    }
+                  ],
+                  "templateInitial": "vcc",
+                  "appliesWhen": {
+                    "Enable1": {
+                      "eq": true
+                    }
+                  }
+                },
+                "ConnectOnChipPeripheral1": {
+                  "label": "Connect On Chip Peripheral",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "disable",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "enable",
+                      "label": "Enable"
+                    }
+                  ],
+                  "templateInitial": "disable",
+                  "appliesWhen": {
+                    "Enable1": {
+                      "eq": true
+                    }
+                  }
+                },
+                "OutputMode1": {
+                  "label": "Output Mode",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "disable",
+                      "label": "Disable external output"
+                    },
+                    {
+                      "value": "enable_buffer",
+                      "label": "Enable external output with buffer"
+                    },
+                    {
+                      "value": "enable_no_buffer",
+                      "label": "Enable external output without buffer"
+                    }
+                  ],
+                  "templateInitial": "enable_buffer",
+                  "appliesWhen": {
+                    "Enable1": {
+                      "eq": true
+                    }
+                  }
+                },
+                "OutputSelect1": {
+                  "label": "Output Select",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "vout_ext",
+                      "label": "External output VOUT"
+                    },
+                    {
+                      "value": "vout1_ext",
+                      "label": "External output VOUT1"
+                    },
+                    {
+                      "value": "vout2_ext",
+                      "label": "External output VOUT2"
+                    }
+                  ],
+                  "templateInitial": "vout1_ext",
+                  "appliesWhen": {
+                    "Enable1": {
+                      "eq": true
+                    }
+                  }
+                },
+                "Trigger1": {
+                  "label": "Trigger",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "none",
+                      "label": "None"
+                    },
+                    {
+                      "value": "software",
+                      "label": "Software trigger"
+                    },
+                    {
+                      "value": "t1_trgo",
+                      "label": "Timer 1 Trigger Out event"
+                    },
+                    {
+                      "value": "t1_trgo2",
+                      "label": "Timer 1 Trigger Out 2 event"
+                    },
+                    {
+                      "value": "t2_trgo",
+                      "label": "Timer 2 Trigger Out event"
+                    },
+                    {
+                      "value": "t3_trgo",
+                      "label": "Timer 3 Trigger Out event"
+                    },
+                    {
+                      "value": "t8_trgo",
+                      "label": "Timer 8 Trigger Out event"
+                    },
+                    {
+                      "value": "t8_trgo2",
+                      "label": "Timer 8 Trigger Out 2 event"
+                    },
+                    {
+                      "value": "exti_line9",
+                      "label": "EXTI Line 9"
+                    },
+                    {
+                      "value": "exti_line10",
+                      "label": "EXTI Line 10"
+                    },
+                    {
+                      "value": "epwm1_syncper",
+                      "label": "EPWM1 SYNCPER event"
+                    },
+                    {
+                      "value": "epwm2_syncper",
+                      "label": "EPWM2 SYNCPER event"
+                    },
+                    {
+                      "value": "epwm3_syncper",
+                      "label": "EPWM3 SYNCPER event"
+                    },
+                    {
+                      "value": "epwm4_syncper",
+                      "label": "EPWM4 SYNCPER event"
+                    },
+                    {
+                      "value": "epwm5_syncper",
+                      "label": "EPWM5 SYNCPER event"
+                    },
+                    {
+                      "value": "epwm6_syncper",
+                      "label": "EPWM6 SYNCPER event"
+                    },
+                    {
+                      "value": "rst_comp1_out",
+                      "label": "COMP1 OUT reset/update event"
+                    },
+                    {
+                      "value": "step_comp1_out",
+                      "label": "COMP1 OUT step event"
+                    },
+                    {
+                      "value": "rst_comp2_out",
+                      "label": "COMP2 OUT reset/update event"
+                    },
+                    {
+                      "value": "step_comp2_out",
+                      "label": "COMP2 OUT step event"
+                    },
+                    {
+                      "value": "comp3_out",
+                      "label": "COMP3 OUT event"
+                    },
+                    {
+                      "value": "comp4_out",
+                      "label": "COMP4 OUT event"
+                    }
+                  ],
+                  "templateInitial": "none",
+                  "appliesWhen": {
+                    "Enable1": {
+                      "eq": true
+                    }
+                  }
+                }
+              }
+            },
+            "Out2Configuration": {
+              "label": "DAC Out2 Settings",
+              "parameters": {
+                "VrefSelect2": {
+                  "label": "Vref Source",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "vcc",
+                      "label": "VCC"
+                    },
+                    {
+                      "value": "vrefbuf",
+                      "label": "VREFBUF"
+                    }
+                  ],
+                  "templateInitial": "vcc",
+                  "appliesWhen": {
+                    "Enable2": {
+                      "eq": true
+                    }
+                  }
+                },
+                "ConnectOnChipPeripheral2": {
+                  "label": "Connect On Chip Peripheral",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "disable",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "enable",
+                      "label": "Enable"
+                    }
+                  ],
+                  "templateInitial": "disable",
+                  "appliesWhen": {
+                    "Enable2": {
+                      "eq": true
+                    }
+                  }
+                },
+                "OutputMode2": {
+                  "label": "Output Mode",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "disable",
+                      "label": "Disable external output"
+                    },
+                    {
+                      "value": "enable_buffer",
+                      "label": "Enable external output with buffer"
+                    },
+                    {
+                      "value": "enable_no_buffer",
+                      "label": "Enable external output without buffer"
+                    }
+                  ],
+                  "templateInitial": "enable_buffer",
+                  "appliesWhen": {
+                    "Enable2": {
+                      "eq": true
+                    }
+                  }
+                },
+                "OutputSelect2": {
+                  "label": "Output Select",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "vout_ext",
+                      "label": "External output VOUT"
+                    },
+                    {
+                      "value": "vout1_ext",
+                      "label": "External output VOUT1"
+                    },
+                    {
+                      "value": "vout2_ext",
+                      "label": "External output VOUT2"
+                    }
+                  ],
+                  "templateInitial": "vout2_ext",
+                  "appliesWhen": {
+                    "Enable2": {
+                      "eq": true
+                    }
+                  }
+                },
+                "Trigger2": {
+                  "label": "Trigger",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "none",
+                      "label": "None"
+                    },
+                    {
+                      "value": "software",
+                      "label": "Software trigger"
+                    },
+                    {
+                      "value": "t1_trgo",
+                      "label": "Timer 1 Trigger Out event"
+                    },
+                    {
+                      "value": "t1_trgo2",
+                      "label": "Timer 1 Trigger Out 2 event"
+                    },
+                    {
+                      "value": "t2_trgo",
+                      "label": "Timer 2 Trigger Out event"
+                    },
+                    {
+                      "value": "t3_trgo",
+                      "label": "Timer 3 Trigger Out event"
+                    },
+                    {
+                      "value": "t8_trgo",
+                      "label": "Timer 8 Trigger Out event"
+                    },
+                    {
+                      "value": "t8_trgo2",
+                      "label": "Timer 8 Trigger Out 2 event"
+                    },
+                    {
+                      "value": "exti_line9",
+                      "label": "EXTI Line 9"
+                    },
+                    {
+                      "value": "exti_line10",
+                      "label": "EXTI Line 10"
+                    },
+                    {
+                      "value": "epwm1_syncper",
+                      "label": "EPWM1 SYNCPER event"
+                    },
+                    {
+                      "value": "epwm2_syncper",
+                      "label": "EPWM2 SYNCPER event"
+                    },
+                    {
+                      "value": "epwm3_syncper",
+                      "label": "EPWM3 SYNCPER event"
+                    },
+                    {
+                      "value": "epwm4_syncper",
+                      "label": "EPWM4 SYNCPER event"
+                    },
+                    {
+                      "value": "epwm5_syncper",
+                      "label": "EPWM5 SYNCPER event"
+                    },
+                    {
+                      "value": "epwm6_syncper",
+                      "label": "EPWM6 SYNCPER event"
+                    },
+                    {
+                      "value": "rst_comp1_out",
+                      "label": "COMP1 OUT reset/update event"
+                    },
+                    {
+                      "value": "step_comp1_out",
+                      "label": "COMP1 OUT step event"
+                    },
+                    {
+                      "value": "rst_comp2_out",
+                      "label": "COMP2 OUT reset/update event"
+                    },
+                    {
+                      "value": "step_comp2_out",
+                      "label": "COMP2 OUT step event"
+                    },
+                    {
+                      "value": "comp3_out",
+                      "label": "COMP3 OUT event"
+                    },
+                    {
+                      "value": "comp4_out",
+                      "label": "COMP4 OUT event"
+                    }
+                  ],
+                  "templateInitial": "none",
+                  "appliesWhen": {
+                    "Enable2": {
+                      "eq": true
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    }
+  }
+}

@@ -121,6 +121,7 @@ export interface CodingResourceFeatures {
   readonly additionalPaths: readonly string[]
   readonly readManagedSkill?: (skillFile: string, path: string) => { text: string; version: string } | undefined
   readonly readSessionSkill?: (name: string, path: string) => { text: string; version: string; filePath: string; hostSelected?: true } | undefined
+  readonly readProjectSkillReference?: (path: string, scope: string) => string | undefined
   /** Code-computed status provider; appended as a trailing custom message at turn end. */
   readonly agentStatus?: () => AgentStatusInput | undefined
 }
@@ -318,11 +319,13 @@ export function codingResources(getSkills: () => LoadedSkills, runtime: readonly
       if (!current.skills.some(value => value.name === skill.name && value.description === skill.description
         && value.disableModelInvocation === skill.disableModelInvocation)) throw new Error('Skill changed; refresh the catalog before loading.')
       const root = dirname(canonical)
-      const target = realpathSync(resolve(root, args.path ?? basename(canonical)))
+      const referencePath = resolve(root, args.path ?? basename(canonical))
+      const target = realpathSync(referencePath)
       if (!inside(root, target)) throw new Error('Skill reference must stay inside its directory.')
       if (!statSync(target).isFile() || statSync(target).size > MAX_SOURCE_BYTES) throw new Error('Skill reference is not a supported text file or is too large.')
       const managed = target === canonical ? undefined : features.readManagedSkill?.(skill.filePath, path.replaceAll('\\', '/'))
-      return page(target === canonical ? admittedFile.text : managed?.text ?? readFileSync(target, 'utf8'),
+      const reference = () => managed?.text ?? features.readProjectSkillReference?.(referencePath, skill.sourceInfo.scope) ?? readFileSync(target, 'utf8')
+      return page(target === canonical ? admittedFile.text : reference(),
         admittedFile.version, target === canonical, root)
     },
   }

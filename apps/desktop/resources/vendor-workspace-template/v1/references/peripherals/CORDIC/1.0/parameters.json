@@ -1,0 +1,158 @@
+{
+  "ipType": "CORDIC",
+  "profiles": {
+    "1.0": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "Activated": {
+              "label": "Activated",
+              "type": "boolean",
+              "templateInitial": false
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "parameters": {
+            "Function": {
+              "label": "Operation Function",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "sin_cos",
+                  "label": "Calculate Cosine and Sine"
+                },
+                {
+                  "value": "arctan",
+                  "label": "Calculate Arctan and Mod"
+                }
+              ],
+              "templateInitial": "sin_cos"
+            },
+            "InSize": {
+              "label": "Input Data Size",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "16",
+                  "label": "16bits"
+                },
+                {
+                  "value": "32",
+                  "label": "32bits"
+                }
+              ],
+              "templateInitial": "32",
+              "appliesWhen": {
+                "Function": {
+                  "notIn": [
+                    "sqrt"
+                  ]
+                }
+              }
+            },
+            "OutSize": {
+              "label": "Output Data Size",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "16",
+                  "label": "16bits"
+                },
+                {
+                  "value": "32",
+                  "label": "32bits"
+                }
+              ],
+              "templateInitial": "32",
+              "appliesWhen": {
+                "Function": {
+                  "notIn": [
+                    "sqrt"
+                  ]
+                }
+              }
+            },
+            "StartMode": {
+              "label": "Start Mode",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "auto",
+                  "label": "Start calculation after performing write operations on registers CORDIC_THETA, CORDIC_X, CORDIC_Y"
+                },
+                {
+                  "value": "not_auto",
+                  "label": "Calculate when the position of the START register is 1"
+                }
+              ],
+              "templateInitial": "auto",
+              "appliesWhen": {
+                "Function": {
+                  "notIn": [
+                    "sqrt"
+                  ]
+                }
+              }
+            },
+            "Iterations": {
+              "label": "Iterations",
+              "type": "integer",
+              "min": 1,
+              "max": 24,
+              "templateInitial": 24,
+              "appliesWhen": {
+                "Function": {
+                  "notIn": [
+                    "sqrt"
+                  ]
+                }
+              }
+            },
+            "ArctanModInOutSize": {
+              "label": " Arctan/Mod Input and Output Size",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "not_24",
+                  "label": "not 24bits"
+                },
+                {
+                  "value": "24",
+                  "label": "24bits"
+                }
+              ],
+              "templateInitial": "not_24",
+              "appliesWhen": {
+                "Function": {
+                  "eq": "arctan"
+                }
+              }
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    }
+  }
+}

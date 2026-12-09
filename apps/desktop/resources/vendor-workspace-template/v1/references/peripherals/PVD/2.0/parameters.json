@@ -1,0 +1,172 @@
+{
+  "ipType": "PVD",
+  "profiles": {
+    "2.0": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "Activated": {
+              "label": "Activated",
+              "type": "boolean",
+              "templateInitial": false
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "parameters": {
+            "Mode": {
+              "label": "PVD Mode",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "Normal",
+                  "label": "basic mode is used"
+                },
+                {
+                  "value": "Rising",
+                  "label": "External Interrupt Mode with Rising edge trigger detection"
+                },
+                {
+                  "value": "Falling",
+                  "label": "External Interrupt Mode with Falling edge trigger detection"
+                },
+                {
+                  "value": "RisingFalling",
+                  "label": "External Interrupt Mode with Rising/Falling edge trigger detection"
+                },
+                {
+                  "value": "EventRising",
+                  "label": "Event Mode with Rising edge trigger detection"
+                },
+                {
+                  "value": "EventFalling",
+                  "label": "Event Mode with Falling edge trigger detection"
+                },
+                {
+                  "value": "EventRisingFalling",
+                  "label": "Event Mode with Rising/Falling edge trigger detection"
+                }
+              ],
+              "role": "mode",
+              "templateInitial": "Normal"
+            },
+            "Filter": {
+              "label": "PVD Filter",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "None",
+                  "label": "PVD filter disable"
+                },
+                {
+                  "value": "1CLOCK",
+                  "label": "PVD filter 1 clock"
+                },
+                {
+                  "value": "2CLOCK",
+                  "label": "PVD filter 2 clock"
+                },
+                {
+                  "value": "4CLOCK",
+                  "label": "PVD filter 4 clock"
+                },
+                {
+                  "value": "16CLOCK",
+                  "label": "PVD filter 16 clock"
+                },
+                {
+                  "value": "64CLOCK",
+                  "label": "PVD filter 64 clock"
+                },
+                {
+                  "value": "128CLOCK",
+                  "label": "PVD filter 128 clock"
+                },
+                {
+                  "value": "1024CLOCK",
+                  "label": "PVD filter 1024 clock"
+                }
+              ],
+              "templateInitial": "None"
+            },
+            "Level": {
+              "label": "PVD Detection Level",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "LEVEL_0",
+                  "label": "PWR PVD LEVEL 0(1.8V)"
+                },
+                {
+                  "value": "LEVEL_1",
+                  "label": "PWR PVD LEVEL 1(2.0V)"
+                },
+                {
+                  "value": "LEVEL_2",
+                  "label": "PWR PVD LEVEL 2(2.2V)"
+                },
+                {
+                  "value": "LEVEL_3",
+                  "label": "PWR PVD LEVEL 3(2.4V)"
+                },
+                {
+                  "value": "LEVEL_4",
+                  "label": "PWR PVD LEVEL 4(2.6V)"
+                },
+                {
+                  "value": "LEVEL_5",
+                  "label": "PWR PVD LEVEL 5(2.8V)"
+                },
+                {
+                  "value": "LEVEL_6",
+                  "label": "PWR PVD LEVEL 6(3.0V)"
+                },
+                {
+                  "value": "LEVEL_7",
+                  "label": "PWR PVD LEVEL 7(3.2V)"
+                }
+              ],
+              "templateInitial": "LEVEL_0"
+            },
+            "OutputSelect": {
+              "label": "PVD Output Selection",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "Disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "Enable",
+                  "label": "Enable"
+                }
+              ],
+              "templateInitial": "Disable"
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    }
+  }
+}

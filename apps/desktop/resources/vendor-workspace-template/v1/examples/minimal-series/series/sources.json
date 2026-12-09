@@ -23,6 +23,13 @@
         "Startup/startup_example.s",
         "System/system_example.c"
       ]
+    },
+    {
+      "id": "foundation",
+      "version": "1.0",
+      "kind": "datasheet",
+      "path": "foundation.json",
+      "sha256": "e31c3bc2dda0c5464b4cd7b77de6115c45a77f8781e41044d9b5d6b5c4b9c26a"
     }
   ]
 }

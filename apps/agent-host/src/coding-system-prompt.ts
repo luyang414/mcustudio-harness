@@ -220,7 +220,7 @@ export function buildKnowledgeCodingSystemPrompt(mode: CodingPermissionMode, pla
     ...taskLoop(writable),
 
     '<skill_policy>',
-    'For any knowledge-package production, parsing, evidence completion, candidate review, packaging or firmware project template authoring request, load the bundled produce-mcu-knowledge Skill with read_skill before inspecting production inputs or running repository scripts. Follow the relevant workflow in the Skill.',
+    'For any knowledge-package production, parsing, evidence completion, candidate review, packaging or firmware project template authoring request, load the produce-mcu-knowledge Skill with read_skill before inspecting production inputs or running repository scripts. Follow the relevant workflow in the Skill.',
     'For knowledge-package production, read vendor.json, the selected series module.json, sources.json and the task registration before running commands. Confirm the series, complete part, package, task or peripheral use, source versions and authorized local material paths. Ask for missing inputs that change the result.',
     'For knowledge packages, use the scripts named by the series registration and follow the Skill for run directories, review batches and packaging. For template authoring, use the vendor template guidance to locate the generator and its inputs. Run commands from the vendor workspace root.',
     'When reporting Skill usage, name the Skill and distinguish what you read from what you ran. Omit Skill-internal paths and installation directories unless the user asks to locate a file, inspect its source, or reproduce a step that needs a path.',

@@ -1,0 +1,1759 @@
+{
+  "ipType": "EPWM",
+  "profiles": {
+    "2.0": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "OutputMode": {
+              "label": "PWM Output Mode",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "both",
+                  "label": "PWMA + PWMB",
+                  "signals": [
+                    "PWMA",
+                    "PWMB"
+                  ]
+                },
+                {
+                  "value": "only_a",
+                  "label": "PWMA only",
+                  "signals": [
+                    "PWMA"
+                  ]
+                },
+                {
+                  "value": "only_b",
+                  "label": "PWMB only",
+                  "signals": [
+                    "PWMB"
+                  ]
+                },
+                {
+                  "value": "no_output",
+                  "label": "No Output (sync / ADC trigger only)"
+                }
+              ],
+              "role": "signal-add",
+              "templateInitial": "disable"
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "parameters": {},
+          "groups": {
+            "TimeBase": {
+              "label": "Time-base (TB)",
+              "parameters": {
+                "ClockPrescaler": {
+                  "label": "Clock Prescaler",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "div_1",
+                      "label": "1"
+                    },
+                    {
+                      "value": "div_2",
+                      "label": "2"
+                    },
+                    {
+                      "value": "div_4",
+                      "label": "4"
+                    },
+                    {
+                      "value": "div_8",
+                      "label": "8"
+                    },
+                    {
+                      "value": "div_16",
+                      "label": "16"
+                    },
+                    {
+                      "value": "div_32",
+                      "label": "32"
+                    },
+                    {
+                      "value": "div_64",
+                      "label": "64"
+                    },
+                    {
+                      "value": "div_128",
+                      "label": "128"
+                    }
+                  ],
+                  "templateInitial": "div_1"
+                },
+                "HighSpeedPrescaler": {
+                  "label": "High Speed Prescaler",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "div_1",
+                      "label": "1"
+                    },
+                    {
+                      "value": "div_2",
+                      "label": "2"
+                    },
+                    {
+                      "value": "div_4",
+                      "label": "4"
+                    },
+                    {
+                      "value": "div_6",
+                      "label": "6"
+                    },
+                    {
+                      "value": "div_8",
+                      "label": "8"
+                    },
+                    {
+                      "value": "div_10",
+                      "label": "10"
+                    },
+                    {
+                      "value": "div_12",
+                      "label": "12"
+                    },
+                    {
+                      "value": "div_14",
+                      "label": "14"
+                    }
+                  ],
+                  "templateInitial": "div_1"
+                },
+                "Period": {
+                  "label": "Period",
+                  "type": "integer",
+                  "min": 1,
+                  "max": 65536,
+                  "templateInitial": 120
+                },
+                "CounterMode": {
+                  "label": "Counter Mode",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "up",
+                      "label": "Up"
+                    },
+                    {
+                      "value": "down",
+                      "label": "Down"
+                    },
+                    {
+                      "value": "up_down",
+                      "label": "Up-Down"
+                    },
+                    {
+                      "value": "freeze",
+                      "label": "Freeze"
+                    }
+                  ],
+                  "templateInitial": "up"
+                },
+                "TBPeriodLoadMode": {
+                  "label": "TBPRD Load Mode",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "shadow",
+                      "label": "Shadow (load at counter zero)"
+                    },
+                    {
+                      "value": "immediate",
+                      "label": "Immediate"
+                    }
+                  ],
+                  "templateInitial": "shadow"
+                },
+                "TBPRDLinkEnable": {
+                  "label": "TBPRD Link Enable",
+                  "type": "boolean",
+                  "templateInitial": false
+                }
+              },
+              "groups": {
+                "Sync": {
+                  "label": "Sync",
+                  "parameters": {
+                    "SyncEnable": {
+                      "label": "Enable Sync Output",
+                      "type": "boolean",
+                      "templateInitial": false
+                    },
+                    "SyncOutMode": {
+                      "label": "Sync Out Mode",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "on_software",
+                          "label": "On Software"
+                        },
+                        {
+                          "value": "cntr_zero",
+                          "label": "On Counter Zero"
+                        },
+                        {
+                          "value": "cntr_cmpb",
+                          "label": "On Counter = CMPB"
+                        },
+                        {
+                          "value": "cntr_cmpc",
+                          "label": "On Counter = CMPC"
+                        },
+                        {
+                          "value": "cntr_cmpd",
+                          "label": "On Counter = CMPD"
+                        }
+                      ],
+                      "templateInitial": "cntr_zero",
+                      "appliesWhen": {
+                        "SyncEnable": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "SyncInSource": {
+                      "label": "Sync In Source",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "disable",
+                          "label": "Disabled"
+                        },
+                        {
+                          "value": "default_chain",
+                          "label": "Default chain"
+                        },
+                        {
+                          "value": "ext_syncin1",
+                          "label": "EXTSYNCIN1 (input XBAR 5)"
+                        },
+                        {
+                          "value": "ext_syncin2",
+                          "label": "EXTSYNCIN2 (input XBAR 6)"
+                        },
+                        {
+                          "value": "epwm1_sync_out",
+                          "label": "EPWM1 SYNC OUT"
+                        },
+                        {
+                          "value": "epwm2_sync_out",
+                          "label": "EPWM2 SYNC OUT"
+                        },
+                        {
+                          "value": "epwm4_sync_out",
+                          "label": "EPWM4 SYNC OUT"
+                        },
+                        {
+                          "value": "epwm5_sync_out",
+                          "label": "EPWM5 SYNC OUT"
+                        },
+                        {
+                          "value": "tim1_trgo",
+                          "label": "TIM1 TRGO"
+                        },
+                        {
+                          "value": "tim8_trgo",
+                          "label": "TIM8 TRGO"
+                        },
+                        {
+                          "value": "tim1_trgo2",
+                          "label": "TIM1 TRGO2"
+                        },
+                        {
+                          "value": "tim8_trgo2",
+                          "label": "TIM8 TRGO2"
+                        },
+                        {
+                          "value": "tim2_trgo",
+                          "label": "TIM2 TRGO"
+                        },
+                        {
+                          "value": "tim3_trgo",
+                          "label": "TIM3 TRGO"
+                        },
+                        {
+                          "value": "tim6_trgo",
+                          "label": "TIM6 TRGO"
+                        },
+                        {
+                          "value": "tim7_trgo",
+                          "label": "TIM7 TRGO"
+                        },
+                        {
+                          "value": "tim1_ch1",
+                          "label": "TIM1 CH1"
+                        },
+                        {
+                          "value": "tim1_ch2",
+                          "label": "TIM1 CH2"
+                        },
+                        {
+                          "value": "tim1_ch3",
+                          "label": "TIM1 CH3"
+                        },
+                        {
+                          "value": "tim1_ch4",
+                          "label": "TIM1 CH4"
+                        },
+                        {
+                          "value": "tim1_ch5",
+                          "label": "TIM1 CH5"
+                        },
+                        {
+                          "value": "tim1_ch6",
+                          "label": "TIM1 CH6"
+                        },
+                        {
+                          "value": "tim8_ch1",
+                          "label": "TIM8 CH1"
+                        },
+                        {
+                          "value": "tim8_ch2",
+                          "label": "TIM8 CH2"
+                        },
+                        {
+                          "value": "tim8_ch3",
+                          "label": "TIM8 CH3"
+                        },
+                        {
+                          "value": "tim8_ch4",
+                          "label": "TIM8 CH4"
+                        },
+                        {
+                          "value": "tim8_ch5",
+                          "label": "TIM8 CH5"
+                        },
+                        {
+                          "value": "tim8_ch6",
+                          "label": "TIM8 CH6"
+                        },
+                        {
+                          "value": "tim2_ch3",
+                          "label": "TIM2 CH3"
+                        },
+                        {
+                          "value": "tim2_ch4",
+                          "label": "TIM2 CH4"
+                        },
+                        {
+                          "value": "tim3_ch3",
+                          "label": "TIM3 CH3"
+                        }
+                      ],
+                      "templateInitial": "disable"
+                    },
+                    "CounterModeAfterSync": {
+                      "label": "Counter Mode After Sync",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "up",
+                          "label": "Count Up After Sync"
+                        },
+                        {
+                          "value": "down",
+                          "label": "Count Down After Sync"
+                        }
+                      ],
+                      "templateInitial": "up"
+                    },
+                    "PhaseShiftLoad": {
+                      "label": "Enable Phase Shift Load",
+                      "type": "boolean",
+                      "templateInitial": false
+                    },
+                    "PhaseShift": {
+                      "label": "Phase Shift",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 65535,
+                      "templateInitial": 0,
+                      "appliesWhen": {
+                        "PhaseShiftLoad": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "OneShotSync": {
+                      "label": "One-Shot Sync",
+                      "type": "boolean",
+                      "templateInitial": false
+                    }
+                  }
+                }
+              }
+            },
+            "CounterCompare": {
+              "label": "Counter-compare (CC)",
+              "parameters": {
+                "CompareAEnable": {
+                  "label": "Enable Compare A (CMPA)",
+                  "type": "boolean",
+                  "templateInitial": true
+                },
+                "CompareA": {
+                  "label": "Compare A (CMPA)",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 65535,
+                  "templateInitial": 30,
+                  "appliesWhen": {
+                    "CompareAEnable": {
+                      "eq": true
+                    }
+                  }
+                },
+                "CompareBEnable": {
+                  "label": "Enable Compare B (CMPB)",
+                  "type": "boolean",
+                  "templateInitial": true
+                },
+                "CompareB": {
+                  "label": "Compare B (CMPB)",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 65535,
+                  "templateInitial": 90,
+                  "appliesWhen": {
+                    "CompareBEnable": {
+                      "eq": true
+                    }
+                  }
+                },
+                "CompareCEnable": {
+                  "label": "Enable Compare C (CMPC)",
+                  "type": "boolean",
+                  "templateInitial": false
+                },
+                "CompareC": {
+                  "label": "Compare C (CMPC)",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 65535,
+                  "templateInitial": 1,
+                  "appliesWhen": {
+                    "CompareCEnable": {
+                      "eq": true
+                    }
+                  }
+                },
+                "CompareDEnable": {
+                  "label": "Enable Compare D (CMPD)",
+                  "type": "boolean",
+                  "templateInitial": false
+                },
+                "CompareD": {
+                  "label": "Compare D (CMPD)",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 65535,
+                  "templateInitial": 1,
+                  "appliesWhen": {
+                    "CompareDEnable": {
+                      "eq": true
+                    }
+                  }
+                },
+                "CMPLoadEvent": {
+                  "label": "CMP Load Event",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "cntr_zero",
+                      "label": "Counter = Zero"
+                    },
+                    {
+                      "value": "cntr_period",
+                      "label": "Counter = Period"
+                    },
+                    {
+                      "value": "cntr_zero_period",
+                      "label": "Counter = Zero or Period"
+                    },
+                    {
+                      "value": "cntr_freeze",
+                      "label": "Counter = Freeze"
+                    },
+                    {
+                      "value": "sync_cntr_zero",
+                      "label": "Sync or Counter = Zero"
+                    },
+                    {
+                      "value": "sync_cntr_period",
+                      "label": "Sync or Counter = Period"
+                    },
+                    {
+                      "value": "sync_cntr_zero_period",
+                      "label": "Sync or Counter = Zero or Period"
+                    },
+                    {
+                      "value": "sync_only",
+                      "label": "Sync only"
+                    }
+                  ],
+                  "templateInitial": "cntr_period"
+                },
+                "CMPLoadMode": {
+                  "label": "CMP Load Mode",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "shadow",
+                      "label": "Shadow"
+                    },
+                    {
+                      "value": "immediate",
+                      "label": "Immediate"
+                    }
+                  ],
+                  "templateInitial": "shadow"
+                },
+                "CMPLinkEnable": {
+                  "label": "CMP Link Enable",
+                  "type": "boolean",
+                  "templateInitial": false
+                }
+              }
+            },
+            "ActionQualifier": {
+              "label": "Action Qualifier (Waveform)",
+              "parameters": {},
+              "groups": {
+                "ChannelA": {
+                  "label": "Channel A (PWMA)",
+                  "parameters": {},
+                  "groups": {
+                    "A_CounterEvents": {
+                      "label": "Counter Events (Zero / Period)",
+                      "parameters": {}
+                    },
+                    "A_CompareEvents": {
+                      "label": "Compare Events (CMPA / CMPB)",
+                      "parameters": {}
+                    },
+                    "A_SoftwareForce": {
+                      "label": "Software Force (One-Shot)",
+                      "parameters": {}
+                    },
+                    "A_T1T2Events": {
+                      "label": "T1 / T2 Event Actions",
+                      "parameters": {}
+                    },
+                    "A_ContinuousSoftware": {
+                      "label": "Continuous Software Force",
+                      "parameters": {}
+                    }
+                  }
+                },
+                "ChannelB": {
+                  "label": "Channel B (PWMB)",
+                  "parameters": {},
+                  "groups": {
+                    "B_CounterEvents": {
+                      "label": "Counter Events (Zero / Period)",
+                      "parameters": {}
+                    },
+                    "B_CompareEvents": {
+                      "label": "Compare Events (CMPA / CMPB)",
+                      "parameters": {}
+                    },
+                    "B_SoftwareForce": {
+                      "label": "Software Force (One-Shot)",
+                      "parameters": {}
+                    },
+                    "B_T1T2Events": {
+                      "label": "T1 / T2 Event Actions",
+                      "parameters": {}
+                    },
+                    "B_ContinuousSoftware": {
+                      "label": "Continuous Software Force",
+                      "parameters": {}
+                    }
+                  }
+                }
+              }
+            },
+            "DeadBand": {
+              "label": "Dead-band (DB)",
+              "parameters": {
+                "DBEnable": {
+                  "label": "Enable Dead-Band",
+                  "type": "boolean",
+                  "templateInitial": false
+                },
+                "DBMode": {
+                  "label": "Dead-Band Mode",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "ahc",
+                      "label": "AHC (Active High Complementary)"
+                    },
+                    {
+                      "value": "alc",
+                      "label": "ALC (Active Low Complementary)"
+                    },
+                    {
+                      "value": "ah",
+                      "label": "AH (Active High)"
+                    },
+                    {
+                      "value": "al",
+                      "label": "AL (Active Low)"
+                    }
+                  ],
+                  "templateInitial": "ahc",
+                  "appliesWhen": {
+                    "DBEnable": {
+                      "eq": true
+                    }
+                  }
+                },
+                "REDCount": {
+                  "label": "RED Count (Rising Edge Delay)",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 16383,
+                  "templateInitial": 10,
+                  "appliesWhen": {
+                    "DBEnable": {
+                      "eq": true
+                    }
+                  }
+                },
+                "FEDCount": {
+                  "label": "FED Count (Falling Edge Delay)",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 16383,
+                  "templateInitial": 10,
+                  "appliesWhen": {
+                    "DBEnable": {
+                      "eq": true
+                    }
+                  }
+                },
+                "DBDelayMode": {
+                  "label": "Dead-Band Delay Path",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "both",
+                      "label": "Both paths (RED on A + FED on B)"
+                    },
+                    {
+                      "value": "a_only",
+                      "label": "EPWMxA only (rising-edge delay)"
+                    },
+                    {
+                      "value": "b_only",
+                      "label": "EPWMxB only (falling-edge delay)"
+                    }
+                  ],
+                  "templateInitial": "both",
+                  "appliesWhen": {
+                    "DBEnable": {
+                      "eq": true
+                    }
+                  }
+                },
+                "DBInputSource": {
+                  "label": "Dead-Band Input Source",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "a_a",
+                      "label": "RED <- EPWMxA, FED <- EPWMxA (typical)"
+                    },
+                    {
+                      "value": "b_a",
+                      "label": "RED <- EPWMxB, FED <- EPWMxA"
+                    },
+                    {
+                      "value": "a_b",
+                      "label": "RED <- EPWMxA, FED <- EPWMxB"
+                    },
+                    {
+                      "value": "b_b",
+                      "label": "RED <- EPWMxB, FED <- EPWMxB"
+                    }
+                  ],
+                  "templateInitial": "a_a",
+                  "appliesWhen": {
+                    "DBEnable": {
+                      "eq": true
+                    }
+                  }
+                },
+                "REDLoadMode": {
+                  "label": "RED Load Mode",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "immediate",
+                      "label": "Immediate"
+                    },
+                    {
+                      "value": "shadow",
+                      "label": "Shadow"
+                    }
+                  ],
+                  "templateInitial": "immediate",
+                  "appliesWhen": {
+                    "DBEnable": {
+                      "eq": true
+                    }
+                  }
+                },
+                "REDLoadEvent": {
+                  "label": "RED Load Event",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "cntr_zero",
+                      "label": "Counter = Zero"
+                    },
+                    {
+                      "value": "cntr_period",
+                      "label": "Counter = Period"
+                    },
+                    {
+                      "value": "cntr_zero_period",
+                      "label": "Counter = Zero or Period"
+                    },
+                    {
+                      "value": "disable",
+                      "label": "Disabled (freeze)"
+                    }
+                  ],
+                  "templateInitial": "cntr_zero",
+                  "appliesWhen": {
+                    "DBEnable": {
+                      "eq": true
+                    }
+                  }
+                },
+                "FEDLoadMode": {
+                  "label": "FED Load Mode",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "immediate",
+                      "label": "Immediate"
+                    },
+                    {
+                      "value": "shadow",
+                      "label": "Shadow"
+                    }
+                  ],
+                  "templateInitial": "immediate",
+                  "appliesWhen": {
+                    "DBEnable": {
+                      "eq": true
+                    }
+                  }
+                },
+                "FEDLoadEvent": {
+                  "label": "FED Load Event",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "cntr_zero",
+                      "label": "Counter = Zero"
+                    },
+                    {
+                      "value": "cntr_period",
+                      "label": "Counter = Period"
+                    },
+                    {
+                      "value": "cntr_zero_period",
+                      "label": "Counter = Zero or Period"
+                    },
+                    {
+                      "value": "disable",
+                      "label": "Disabled (freeze)"
+                    }
+                  ],
+                  "templateInitial": "cntr_zero",
+                  "appliesWhen": {
+                    "DBEnable": {
+                      "eq": true
+                    }
+                  }
+                },
+                "DBCTLLoadMode": {
+                  "label": "DBCTL Load Mode",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "immediate",
+                      "label": "Immediate"
+                    },
+                    {
+                      "value": "shadow",
+                      "label": "Shadow"
+                    }
+                  ],
+                  "templateInitial": "immediate",
+                  "appliesWhen": {
+                    "DBEnable": {
+                      "eq": true
+                    }
+                  }
+                },
+                "DBCTLLoadEvent": {
+                  "label": "DBCTL Load Event",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "cntr_zero",
+                      "label": "Counter = Zero"
+                    },
+                    {
+                      "value": "cntr_period",
+                      "label": "Counter = Period"
+                    },
+                    {
+                      "value": "cntr_zero_period",
+                      "label": "Counter = Zero or Period"
+                    },
+                    {
+                      "value": "disable",
+                      "label": "Disabled (freeze)"
+                    }
+                  ],
+                  "templateInitial": "cntr_zero",
+                  "appliesWhen": {
+                    "DBEnable": {
+                      "eq": true
+                    }
+                  }
+                },
+                "DBCounterClock": {
+                  "label": "DB Counter Clock",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "full_cycle",
+                      "label": "TBCLK"
+                    },
+                    {
+                      "value": "half_cycle",
+                      "label": "2 x TBCLK"
+                    }
+                  ],
+                  "templateInitial": "full_cycle",
+                  "appliesWhen": {
+                    "DBEnable": {
+                      "eq": true
+                    }
+                  }
+                }
+              }
+            },
+            "PwmChopper": {
+              "label": "PWM-chopper (PC)",
+              "parameters": {
+                "CHPEnable": {
+                  "label": "Enable Chopper",
+                  "type": "boolean",
+                  "templateInitial": false
+                },
+                "CHPDutyCycle": {
+                  "label": "Chopper Duty Cycle",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": 0,
+                      "label": "12.5%"
+                    },
+                    {
+                      "value": 1,
+                      "label": "25%"
+                    },
+                    {
+                      "value": 2,
+                      "label": "37.5%"
+                    },
+                    {
+                      "value": 3,
+                      "label": "50%"
+                    },
+                    {
+                      "value": 4,
+                      "label": "62.5%"
+                    },
+                    {
+                      "value": 5,
+                      "label": "75%"
+                    },
+                    {
+                      "value": 6,
+                      "label": "87.5%"
+                    }
+                  ],
+                  "templateInitial": 3,
+                  "appliesWhen": {
+                    "CHPEnable": {
+                      "eq": true
+                    }
+                  }
+                },
+                "CHPFreq": {
+                  "label": "Chopper Frequency",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": 0,
+                      "label": "EPWMCLK / 1"
+                    },
+                    {
+                      "value": 1,
+                      "label": "EPWMCLK / 2"
+                    },
+                    {
+                      "value": 2,
+                      "label": "EPWMCLK / 3"
+                    },
+                    {
+                      "value": 3,
+                      "label": "EPWMCLK / 4"
+                    },
+                    {
+                      "value": 4,
+                      "label": "EPWMCLK / 5"
+                    },
+                    {
+                      "value": 5,
+                      "label": "EPWMCLK / 6"
+                    },
+                    {
+                      "value": 6,
+                      "label": "EPWMCLK / 7"
+                    },
+                    {
+                      "value": 7,
+                      "label": "EPWMCLK / 8"
+                    }
+                  ],
+                  "templateInitial": 0,
+                  "appliesWhen": {
+                    "CHPEnable": {
+                      "eq": true
+                    }
+                  }
+                },
+                "CHPFirstPulseWidth": {
+                  "label": "First Pulse Width",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": 0,
+                      "label": "8 x T_EPWMCLK"
+                    },
+                    {
+                      "value": 1,
+                      "label": "16 x T_EPWMCLK"
+                    },
+                    {
+                      "value": 2,
+                      "label": "24 x T_EPWMCLK"
+                    },
+                    {
+                      "value": 3,
+                      "label": "32 x T_EPWMCLK"
+                    },
+                    {
+                      "value": 4,
+                      "label": "40 x T_EPWMCLK"
+                    },
+                    {
+                      "value": 5,
+                      "label": "48 x T_EPWMCLK"
+                    },
+                    {
+                      "value": 6,
+                      "label": "56 x T_EPWMCLK"
+                    },
+                    {
+                      "value": 7,
+                      "label": "64 x T_EPWMCLK"
+                    },
+                    {
+                      "value": 8,
+                      "label": "72 x T_EPWMCLK"
+                    },
+                    {
+                      "value": 9,
+                      "label": "80 x T_EPWMCLK"
+                    },
+                    {
+                      "value": 10,
+                      "label": "88 x T_EPWMCLK"
+                    },
+                    {
+                      "value": 11,
+                      "label": "96 x T_EPWMCLK"
+                    },
+                    {
+                      "value": 12,
+                      "label": "104 x T_EPWMCLK"
+                    },
+                    {
+                      "value": 13,
+                      "label": "112 x T_EPWMCLK"
+                    },
+                    {
+                      "value": 14,
+                      "label": "120 x T_EPWMCLK"
+                    },
+                    {
+                      "value": 15,
+                      "label": "128 x T_EPWMCLK"
+                    }
+                  ],
+                  "templateInitial": 0,
+                  "appliesWhen": {
+                    "CHPEnable": {
+                      "eq": true
+                    }
+                  }
+                }
+              }
+            },
+            "EventTrigger": {
+              "label": "Event-trigger (ET)",
+              "parameters": {},
+              "groups": {
+                "UpdateInterrupt": {
+                  "label": "Update Interrupt",
+                  "parameters": {
+                    "IntEnable": {
+                      "label": "Enable Update Interrupt",
+                      "type": "boolean",
+                      "templateInitial": false
+                    },
+                    "IntSource": {
+                      "label": "Interrupt Source",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "cntr_period",
+                          "label": "Counter = Period"
+                        },
+                        {
+                          "value": "cntr_zero",
+                          "label": "Counter = Zero"
+                        },
+                        {
+                          "value": "cntr_zero_or_period",
+                          "label": "Zero or Period"
+                        },
+                        {
+                          "value": "cntr_u_cmpa",
+                          "label": "Counter up = CMPA"
+                        },
+                        {
+                          "value": "cntr_d_cmpa",
+                          "label": "Counter down = CMPA"
+                        },
+                        {
+                          "value": "cntr_u_cmpb",
+                          "label": "Counter up = CMPB"
+                        },
+                        {
+                          "value": "cntr_d_cmpb",
+                          "label": "Counter down = CMPB"
+                        },
+                        {
+                          "value": "cntr_u_cmpc",
+                          "label": "Counter up = CMPC"
+                        },
+                        {
+                          "value": "cntr_d_cmpc",
+                          "label": "Counter down = CMPC"
+                        },
+                        {
+                          "value": "cntr_u_cmpd",
+                          "label": "Counter up = CMPD"
+                        },
+                        {
+                          "value": "cntr_d_cmpd",
+                          "label": "Counter down = CMPD"
+                        }
+                      ],
+                      "templateInitial": "cntr_period",
+                      "appliesWhen": {
+                        "IntEnable": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "IntEventCount": {
+                      "label": "Interrupt Event Count",
+                      "type": "integer",
+                      "min": 1,
+                      "max": 15,
+                      "templateInitial": 2,
+                      "appliesWhen": {
+                        "IntEnable": {
+                          "eq": true
+                        }
+                      }
+                    }
+                  }
+                },
+                "ADCTrigger": {
+                  "label": "ADC Trigger",
+                  "parameters": {
+                    "ADCTEnable": {
+                      "label": "Enable ADC Trigger",
+                      "type": "boolean",
+                      "templateInitial": false
+                    },
+                    "SOCAEnable": {
+                      "label": "Enable SOC A",
+                      "type": "boolean",
+                      "templateInitial": true,
+                      "appliesWhen": {
+                        "ADCTEnable": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "SOCAEventSource": {
+                      "label": "SOC A Event Source",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "cntr_zero",
+                          "label": "Counter = Zero"
+                        },
+                        {
+                          "value": "cntr_period",
+                          "label": "Counter = Period"
+                        },
+                        {
+                          "value": "cntr_zero_or_period",
+                          "label": "Zero or Period"
+                        },
+                        {
+                          "value": "cntr_u_cmpa",
+                          "label": "Counter up = CMPA"
+                        },
+                        {
+                          "value": "cntr_d_cmpa",
+                          "label": "Counter down = CMPA"
+                        },
+                        {
+                          "value": "cntr_u_cmpb",
+                          "label": "Counter up = CMPB"
+                        },
+                        {
+                          "value": "cntr_d_cmpb",
+                          "label": "Counter down = CMPB"
+                        },
+                        {
+                          "value": "cntr_u_cmpc",
+                          "label": "Counter up = CMPC"
+                        },
+                        {
+                          "value": "cntr_d_cmpc",
+                          "label": "Counter down = CMPC"
+                        },
+                        {
+                          "value": "cntr_u_cmpd",
+                          "label": "Counter up = CMPD"
+                        },
+                        {
+                          "value": "cntr_d_cmpd",
+                          "label": "Counter down = CMPD"
+                        }
+                      ],
+                      "templateInitial": "cntr_zero",
+                      "appliesWhen": {
+                        "ADCTEnable": {
+                          "eq": true
+                        },
+                        "SOCAEnable": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "SOCAEventCount": {
+                      "label": "SOC A Event Count",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "0",
+                          "label": "0"
+                        },
+                        {
+                          "value": "1",
+                          "label": "1"
+                        },
+                        {
+                          "value": "2",
+                          "label": "2"
+                        },
+                        {
+                          "value": "3",
+                          "label": "3"
+                        },
+                        {
+                          "value": "4",
+                          "label": "4"
+                        },
+                        {
+                          "value": "5",
+                          "label": "5"
+                        },
+                        {
+                          "value": "6",
+                          "label": "6"
+                        },
+                        {
+                          "value": "7",
+                          "label": "7"
+                        },
+                        {
+                          "value": "8",
+                          "label": "8"
+                        },
+                        {
+                          "value": "9",
+                          "label": "9"
+                        },
+                        {
+                          "value": "10",
+                          "label": "10"
+                        },
+                        {
+                          "value": "11",
+                          "label": "11"
+                        },
+                        {
+                          "value": "12",
+                          "label": "12"
+                        },
+                        {
+                          "value": "13",
+                          "label": "13"
+                        },
+                        {
+                          "value": "14",
+                          "label": "14"
+                        },
+                        {
+                          "value": "15",
+                          "label": "15"
+                        }
+                      ],
+                      "templateInitial": "1",
+                      "appliesWhen": {
+                        "ADCTEnable": {
+                          "eq": true
+                        },
+                        "SOCAEnable": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "SOCAPolarity": {
+                      "label": "SOC A Polarity",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "active_high",
+                          "label": "Active High"
+                        },
+                        {
+                          "value": "active_low",
+                          "label": "Active Low"
+                        }
+                      ],
+                      "templateInitial": "active_high",
+                      "appliesWhen": {
+                        "ADCTEnable": {
+                          "eq": true
+                        },
+                        "SOCAEnable": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "SOCBEnable": {
+                      "label": "Enable SOC B",
+                      "type": "boolean",
+                      "templateInitial": false,
+                      "appliesWhen": {
+                        "ADCTEnable": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "SOCBEventSource": {
+                      "label": "SOC B Event Source",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "cntr_zero",
+                          "label": "Counter = Zero"
+                        },
+                        {
+                          "value": "cntr_period",
+                          "label": "Counter = Period"
+                        },
+                        {
+                          "value": "cntr_zero_or_period",
+                          "label": "Zero or Period"
+                        },
+                        {
+                          "value": "cntr_u_cmpa",
+                          "label": "Counter up = CMPA"
+                        },
+                        {
+                          "value": "cntr_d_cmpa",
+                          "label": "Counter down = CMPA"
+                        },
+                        {
+                          "value": "cntr_u_cmpb",
+                          "label": "Counter up = CMPB"
+                        },
+                        {
+                          "value": "cntr_d_cmpb",
+                          "label": "Counter down = CMPB"
+                        },
+                        {
+                          "value": "cntr_u_cmpc",
+                          "label": "Counter up = CMPC"
+                        },
+                        {
+                          "value": "cntr_d_cmpc",
+                          "label": "Counter down = CMPC"
+                        },
+                        {
+                          "value": "cntr_u_cmpd",
+                          "label": "Counter up = CMPD"
+                        },
+                        {
+                          "value": "cntr_d_cmpd",
+                          "label": "Counter down = CMPD"
+                        }
+                      ],
+                      "templateInitial": "cntr_zero",
+                      "appliesWhen": {
+                        "ADCTEnable": {
+                          "eq": true
+                        },
+                        "SOCBEnable": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "SOCBEventCount": {
+                      "label": "SOC B Event Count",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "0",
+                          "label": "0"
+                        },
+                        {
+                          "value": "1",
+                          "label": "1"
+                        },
+                        {
+                          "value": "2",
+                          "label": "2"
+                        },
+                        {
+                          "value": "3",
+                          "label": "3"
+                        },
+                        {
+                          "value": "4",
+                          "label": "4"
+                        },
+                        {
+                          "value": "5",
+                          "label": "5"
+                        },
+                        {
+                          "value": "6",
+                          "label": "6"
+                        },
+                        {
+                          "value": "7",
+                          "label": "7"
+                        },
+                        {
+                          "value": "8",
+                          "label": "8"
+                        },
+                        {
+                          "value": "9",
+                          "label": "9"
+                        },
+                        {
+                          "value": "10",
+                          "label": "10"
+                        },
+                        {
+                          "value": "11",
+                          "label": "11"
+                        },
+                        {
+                          "value": "12",
+                          "label": "12"
+                        },
+                        {
+                          "value": "13",
+                          "label": "13"
+                        },
+                        {
+                          "value": "14",
+                          "label": "14"
+                        },
+                        {
+                          "value": "15",
+                          "label": "15"
+                        }
+                      ],
+                      "templateInitial": "1",
+                      "appliesWhen": {
+                        "ADCTEnable": {
+                          "eq": true
+                        },
+                        "SOCBEnable": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "SOCBPolarity": {
+                      "label": "SOC B Polarity",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "active_high",
+                          "label": "Active High"
+                        },
+                        {
+                          "value": "active_low",
+                          "label": "Active Low"
+                        }
+                      ],
+                      "templateInitial": "active_high",
+                      "appliesWhen": {
+                        "ADCTEnable": {
+                          "eq": true
+                        },
+                        "SOCBEnable": {
+                          "eq": true
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "TripZone": {
+              "label": "Trip-zone (TZ)",
+              "parameters": {},
+              "groups": {
+                "TZBase": {
+                  "label": "Trip-Zone Base (TZCTL / TZDCSEL)",
+                  "parameters": {
+                    "TZEnable": {
+                      "label": "Enable Trip-Zone",
+                      "type": "boolean",
+                      "templateInitial": false
+                    }
+                  }
+                },
+                "TZAdvanced": {
+                  "label": "Advanced Trip Actions (per counter direction)",
+                  "parameters": {
+                    "AdvEnable": {
+                      "label": "Enable Advanced Trip Actions",
+                      "type": "boolean",
+                      "templateInitial": false
+                    }
+                  }
+                },
+                "TZInterrupts": {
+                  "label": "Trip-Zone Interrupts (EPWMx_TZ_IRQn)",
+                  "parameters": {
+                    "CBCInterrupt": {
+                      "label": "CBC Interrupt",
+                      "type": "boolean",
+                      "templateInitial": false,
+                      "appliesWhen": {
+                        "TZEnable": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "OSTInterrupt": {
+                      "label": "OST Interrupt",
+                      "type": "boolean",
+                      "templateInitial": false,
+                      "appliesWhen": {
+                        "TZEnable": {
+                          "eq": true
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "DigitalCompare": {
+              "label": "Digital-compare (DC)",
+              "parameters": {
+                "DCEnable": {
+                  "label": "Enable Digital Compare",
+                  "type": "boolean",
+                  "templateInitial": false
+                },
+                "DCEventType": {
+                  "label": "DC Event Type",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "dcevta",
+                      "label": "DCEVTA"
+                    },
+                    {
+                      "value": "dcevtb",
+                      "label": "DCEVTB"
+                    }
+                  ],
+                  "templateInitial": "dcevta",
+                  "appliesWhen": {
+                    "DCEnable": {
+                      "eq": true
+                    }
+                  }
+                },
+                "DCEvt1Condition": {
+                  "label": "DCEVT1 Condition",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "disabled",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "dch_high",
+                      "label": "DCH High"
+                    },
+                    {
+                      "value": "dch_low",
+                      "label": "DCH Low"
+                    },
+                    {
+                      "value": "dcl_high",
+                      "label": "DCL High"
+                    },
+                    {
+                      "value": "dcl_low",
+                      "label": "DCL Low"
+                    },
+                    {
+                      "value": "dcl_high_dch_low",
+                      "label": "DCL High / DCH Low"
+                    }
+                  ],
+                  "templateInitial": "disabled",
+                  "appliesWhen": {
+                    "DCEnable": {
+                      "eq": true
+                    }
+                  }
+                },
+                "DCEvt2Condition": {
+                  "label": "DCEVT2 Condition",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "disabled",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "dch_high",
+                      "label": "DCH High"
+                    },
+                    {
+                      "value": "dch_low",
+                      "label": "DCH Low"
+                    },
+                    {
+                      "value": "dcl_high",
+                      "label": "DCL High"
+                    },
+                    {
+                      "value": "dcl_low",
+                      "label": "DCL Low"
+                    },
+                    {
+                      "value": "dcl_high_dch_low",
+                      "label": "DCL High / DCH Low"
+                    }
+                  ],
+                  "templateInitial": "disabled",
+                  "appliesWhen": {
+                    "DCEnable": {
+                      "eq": true
+                    }
+                  }
+                },
+                "DCEvt1SyncMode": {
+                  "label": "DCEVT1 Sync Mode",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "not_synced",
+                      "label": "Not synced"
+                    },
+                    {
+                      "value": "synced",
+                      "label": "Synced"
+                    }
+                  ],
+                  "templateInitial": "not_synced",
+                  "appliesWhen": {
+                    "DCEnable": {
+                      "eq": true
+                    }
+                  }
+                },
+                "DCEvt2SyncMode": {
+                  "label": "DCEVT2 Sync Mode",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "not_synced",
+                      "label": "Not synced"
+                    },
+                    {
+                      "value": "synced",
+                      "label": "Synced"
+                    }
+                  ],
+                  "templateInitial": "not_synced",
+                  "appliesWhen": {
+                    "DCEnable": {
+                      "eq": true
+                    }
+                  }
+                },
+                "DCGenerateAdcSoc": {
+                  "label": "Generate ADC SOC",
+                  "type": "boolean",
+                  "templateInitial": false,
+                  "appliesWhen": {
+                    "DCEnable": {
+                      "eq": true
+                    }
+                  }
+                },
+                "DCGenerateSyncout": {
+                  "label": "Generate Sync Out",
+                  "type": "boolean",
+                  "templateInitial": false,
+                  "appliesWhen": {
+                    "DCEnable": {
+                      "eq": true
+                    }
+                  }
+                },
+                "DCFilterEnable": {
+                  "label": "Enable Edge Filter",
+                  "type": "boolean",
+                  "templateInitial": false,
+                  "appliesWhen": {
+                    "DCEnable": {
+                      "eq": true
+                    }
+                  }
+                },
+                "DCBlankingEnable": {
+                  "label": "Enable Blanking Window",
+                  "type": "boolean",
+                  "templateInitial": false,
+                  "appliesWhen": {
+                    "DCEnable": {
+                      "eq": true
+                    }
+                  }
+                }
+              }
+            },
+            "Crossbar": {
+              "label": "Crossbar (X-BAR)",
+              "parameters": {}
+            },
+            "HighResolution": {
+              "label": "High Resolution (HRPWM 130ps)",
+              "parameters": {},
+              "groups": {
+                "HRChannelA": {
+                  "label": "HRPWMxA",
+                  "parameters": {}
+                },
+                "HRChannelB": {
+                  "label": "HRPWMxB",
+                  "parameters": {}
+                },
+                "HROutput": {
+                  "label": "HRPWM Output Routing",
+                  "parameters": {}
+                },
+                "HRDeadBand": {
+                  "label": "HRPWM Dead-Band",
+                  "parameters": {}
+                },
+                "HRPeriodSync": {
+                  "label": "HRPWM Period / Sync",
+                  "parameters": {}
+                }
+              }
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    }
+  }
+}

@@ -112,9 +112,9 @@ function main() {
   assert.ok(metadata.domain && metadata.vendor && metadata.subject && metadata.title, 'metadata is incomplete')
   assert.equal(metadata.skill_id, `kb-${metadata.domain}-${metadata.vendor}-${metadata.subject}`,
     'skill_id must equal kb-<domain>-<vendor>-<subject>')
-  assert.ok(Array.isArray(metadata.capabilities) && metadata.capabilities.length > 0
+  assert.ok(Array.isArray(metadata.capabilities)
     && metadata.capabilities.every((value) => typeof value === 'string' && value === value.toLowerCase()),
-  'capabilities must be a non-empty lowercase string array')
+  'capabilities must be a lowercase string array')
   assert.ok(metadata.target && typeof metadata.target === 'object', 'target is required')
   assert.ok(typeof metadata.target.kind === 'string' && metadata.target.kind !== '', 'target.kind is required')
   assert.equal(metadata.target.vendor, metadata.vendor, 'target.vendor must match vendor')
@@ -126,6 +126,15 @@ function main() {
     } else {
       assert.ok(typeof metadata.target.part === 'string' && metadata.target.part !== '', 'target.part is required')
     }
+  }
+  if (metadata.capabilities.length === 0) {
+    assert.ok(metadata.domain === 'mcu' && metadata.target.kind === 'mcu-series',
+      'empty capabilities require an MCU series')
+    const coveragePath = path.join(source, 'references', 'knowledge', 'coverage.json')
+    assert.ok(fs.existsSync(coveragePath), 'empty capabilities require coverage.json')
+    const coverage = JSON.parse(fs.readFileSync(coveragePath, 'utf8'))
+    assert.ok(coverage?.format === 'mcu-coverage-sample/1' && Array.isArray(coverage.items) && coverage.items.length === 0,
+      'empty capabilities require coverage.json with empty items')
   }
   assert.ok(DISTRIBUTIONS.has(metadata.distribution), 'distribution must be local_only or distributable')
   assert.ok(typeof metadata.license === 'string' && metadata.license.trim() !== '', 'license is required')

@@ -5,6 +5,18 @@ import { safeArchiveEntry } from './knowledge-zip.js'
 
 export const vendorWorkspaceResource = 'vendor-workspace-template/v1'
 export const vendorWorkspaceManifest = 'workspace-template.json'
+export const vendorWorkspaceSkills = [
+  '.agents/skills/produce-mcu-knowledge/SKILL.md',
+  '.agents/skills/produce-mcu-clock/SKILL.md',
+  '.agents/skills/produce-mcu-peripheral/SKILL.md',
+] as const
+export const vendorWorkspaceSkillReferences = [
+  '.agents/skills/produce-mcu-knowledge/references/series-foundation.md',
+  '.agents/skills/produce-mcu-knowledge/references/project-template.md',
+  '.agents/skills/produce-mcu-clock/references/clock-contract.md',
+  '.agents/skills/produce-mcu-peripheral/references/parameter-format.md',
+  '.agents/skills/produce-mcu-peripheral/references/release-workflow.md',
+] as const
 
 export interface VendorWorkspaceSnapshotPin {
   readonly version: string
@@ -13,12 +25,13 @@ export interface VendorWorkspaceSnapshotPin {
 }
 
 export const bundledVendorWorkspacePin: VendorWorkspaceSnapshotPin = {
-  version: '0.1.4-prototype',
-  sourceRevision: '0a7f66f0860ec54e4837ed64ec1faad965814077',
-  manifestSha256: '243ae3a7e128abd33de6ff27e06718cd4e653eee062480fe9d30ca8f4dbf2165',
+  version: '0.1.9-prototype',
+  sourceRevision: 'dc5c9515ad9e7ebd3b6703ab87f66d5b68bb7b5f',
+  manifestSha256: '9db13be1ed9a894504bec9c13aee971e7757a25039068e60d2e98719fd9ec409',
 }
 
 const requiredFiles = [
+  'AGENTS.md', 'CLAUDE.md', ...vendorWorkspaceSkills, ...vendorWorkspaceSkillReferences,
   '.gitignore', 'README.md', 'package.json', 'vendor.json', 'docs/vendor-production.md',
   'examples/minimal-series/verify.mjs', 'templates/series/module.json',
   'tools/vendor-knowledge/prepare.mjs', 'tools/build/pack-release.mjs',

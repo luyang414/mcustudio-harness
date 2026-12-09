@@ -1,0 +1,359 @@
+{
+  "ipType": "PWM",
+  "version": "3.0",
+  "sources": [
+    {
+      "path": "v3/ips/PWM/ui/3.0/ui.cjs",
+      "sha256": "43e14dbc1ce4c503f8cb9f343856660ee7edacb8b51126367be82ef86e6a444f"
+    }
+  ],
+  "gaps": [
+    {
+      "profile": "3.0",
+      "field": "Parameter.Channel1_Dynamic.Channel1_Mode_PWM",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "pwm1",
+          "pwm2"
+        ]
+      }
+    },
+    {
+      "profile": "3.0",
+      "field": "Parameter.Channel1_Dynamic.Channel1_Pulse",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 65535
+      }
+    },
+    {
+      "profile": "3.0",
+      "field": "Parameter.Channel1_Dynamic.Channel1_OutputComparePreload",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "3.0",
+      "field": "Parameter.Channel1_Dynamic.Channel1_CHPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "high",
+          "low"
+        ]
+      }
+    },
+    {
+      "profile": "3.0",
+      "field": "Parameter.Channel1_Dynamic.Channel1_CHNPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "high",
+          "low"
+        ]
+      }
+    },
+    {
+      "profile": "3.0",
+      "field": "Parameter.Channel1_Dynamic.Channel1_CHState",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "reset",
+          "set"
+        ]
+      }
+    },
+    {
+      "profile": "3.0",
+      "field": "Parameter.Channel1_Dynamic.Channel1_CHNState",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "reset",
+          "set"
+        ]
+      }
+    },
+    {
+      "profile": "3.0",
+      "field": "Parameter.Channel2_Dynamic.Channel2_Mode_PWM",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "pwm1",
+          "pwm2"
+        ]
+      }
+    },
+    {
+      "profile": "3.0",
+      "field": "Parameter.Channel2_Dynamic.Channel2_Pulse",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 65535
+      }
+    },
+    {
+      "profile": "3.0",
+      "field": "Parameter.Channel2_Dynamic.Channel2_OutputComparePreload",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "3.0",
+      "field": "Parameter.Channel2_Dynamic.Channel2_CHPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "high",
+          "low"
+        ]
+      }
+    },
+    {
+      "profile": "3.0",
+      "field": "Parameter.Channel2_Dynamic.Channel2_CHNPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "high",
+          "low"
+        ]
+      }
+    },
+    {
+      "profile": "3.0",
+      "field": "Parameter.Channel2_Dynamic.Channel2_CHState",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "reset",
+          "set"
+        ]
+      }
+    },
+    {
+      "profile": "3.0",
+      "field": "Parameter.Channel2_Dynamic.Channel2_CHNState",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "reset",
+          "set"
+        ]
+      }
+    },
+    {
+      "profile": "3.0",
+      "field": "Parameter.Channel3_Dynamic.Channel3_Mode_PWM",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "pwm1",
+          "pwm2"
+        ]
+      }
+    },
+    {
+      "profile": "3.0",
+      "field": "Parameter.Channel3_Dynamic.Channel3_Pulse",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 65535
+      }
+    },
+    {
+      "profile": "3.0",
+      "field": "Parameter.Channel3_Dynamic.Channel3_OutputComparePreload",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "3.0",
+      "field": "Parameter.Channel3_Dynamic.Channel3_CHPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "high",
+          "low"
+        ]
+      }
+    },
+    {
+      "profile": "3.0",
+      "field": "Parameter.Channel3_Dynamic.Channel3_CHNPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "high",
+          "low"
+        ]
+      }
+    },
+    {
+      "profile": "3.0",
+      "field": "Parameter.Channel3_Dynamic.Channel3_CHState",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "reset",
+          "set"
+        ]
+      }
+    },
+    {
+      "profile": "3.0",
+      "field": "Parameter.Channel3_Dynamic.Channel3_CHNState",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "reset",
+          "set"
+        ]
+      }
+    },
+    {
+      "profile": "3.0",
+      "field": "Parameter.Channel4_Dynamic.Channel4_Mode_PWM",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "pwm1",
+          "pwm2"
+        ]
+      }
+    },
+    {
+      "profile": "3.0",
+      "field": "Parameter.Channel4_Dynamic.Channel4_Pulse",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 65535
+      }
+    },
+    {
+      "profile": "3.0",
+      "field": "Parameter.Channel4_Dynamic.Channel4_OutputComparePreload",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "3.0",
+      "field": "Parameter.Channel4_Dynamic.Channel4_CHPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "high",
+          "low"
+        ]
+      }
+    },
+    {
+      "profile": "3.0",
+      "field": "Parameter.Channel4_Dynamic.Channel4_CHNPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "high",
+          "low"
+        ]
+      }
+    },
+    {
+      "profile": "3.0",
+      "field": "Parameter.Channel4_Dynamic.Channel4_CHState",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "reset",
+          "set"
+        ]
+      }
+    },
+    {
+      "profile": "3.0",
+      "field": "Parameter.Channel4_Dynamic.Channel4_CHNState",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "reset",
+          "set"
+        ]
+      }
+    }
+  ],
+  "differences": {
+    "added": [],
+    "removed": [
+      "MODE.ActiveBreakInput",
+      "MODE.ClockSource",
+      "Parameter.BreakOutputConfig.AutomaticOutputState",
+      "Parameter.BreakOutputConfig.DeadTime",
+      "Parameter.BreakOutputConfig.LockConfiguration",
+      "Parameter.BreakStateConfig.BreakPolarity",
+      "Parameter.BreakStateConfig.BreakState",
+      "Parameter.Clock.ClockFilter",
+      "Parameter.Clock.ClockPolarity",
+      "Parameter.Clock.ClockPrescaler"
+    ],
+    "changed": [
+      "MODE.Channel1",
+      "MODE.Channel2"
+    ]
+  }
+}

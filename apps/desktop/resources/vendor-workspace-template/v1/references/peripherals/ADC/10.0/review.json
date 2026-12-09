@@ -1,0 +1,468 @@
+{
+  "ipType": "ADC",
+  "version": "10.0",
+  "sources": [
+    {
+      "path": "v3/ips/ADC/ui/10.0/ui.cjs",
+      "sha256": "b024470cf1e28b0183af511bf2f5d96658b72129b2f12a6b82234228e6164ec4"
+    }
+  ],
+  "gaps": [
+    {
+      "profile": "10.0",
+      "field": "MODE.IN_OPA",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "checkbox"
+      }
+    },
+    {
+      "profile": "10.0",
+      "field": "Parameter.ADCSettings.VrefBuffer",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "vcca",
+          "vrefbuf0p6v",
+          "vrefbuf1p5v",
+          "vrefbuf2p048v",
+          "vrefbuf2p5v"
+        ]
+      }
+    },
+    {
+      "profile": "10.0",
+      "field": "Parameter.ADCSettings.Resolution",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "bit12",
+          "bit10",
+          "bit8",
+          "bit6"
+        ]
+      }
+    },
+    {
+      "profile": "10.0",
+      "field": "Parameter.ADCSettings.DataAlign",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "right",
+          "left"
+        ]
+      }
+    },
+    {
+      "profile": "10.0",
+      "field": "Parameter.ADCSettings.ScanConvMode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "10.0",
+      "field": "Parameter.ADCSettings.NbrOfConversion",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "number",
+        "min": 1,
+        "max": 14
+      }
+    },
+    {
+      "profile": "10.0",
+      "field": "Parameter.ADCSettings.EOCSelection",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "single",
+          "sequence"
+        ]
+      }
+    },
+    {
+      "profile": "10.0",
+      "field": "Parameter.ADCSettings.LowPowerAutoWait",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "enable",
+          "disable"
+        ]
+      }
+    },
+    {
+      "profile": "10.0",
+      "field": "Parameter.ADCSettings.ContinuousConvMode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "10.0",
+      "field": "Parameter.ADCSettings.DiscontinuousConvMode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "enable",
+          "disable"
+        ]
+      }
+    },
+    {
+      "profile": "10.0",
+      "field": "Parameter.ADCSettings.ExternalTrigConv",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "software",
+          "timer1_trgo",
+          "timer1_cc4",
+          "timer1_cc1",
+          "timer13_cc1",
+          "timer14_cc1",
+          "pwm_cc1",
+          "comp1_out",
+          "exti_line1"
+        ]
+      }
+    },
+    {
+      "profile": "10.0",
+      "field": "Parameter.ADCSettings.ExternalTrigConvEdge",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "none",
+          "rising",
+          "falling",
+          "rising_falling"
+        ]
+      }
+    },
+    {
+      "profile": "10.0",
+      "field": "Parameter.ADCSettings.Overrun",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "preserved",
+          "overwritten"
+        ]
+      }
+    },
+    {
+      "profile": "10.0",
+      "field": "Parameter.ADCSettings.SamplingTimeCommon",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "cycles65",
+          "cycles95",
+          "cycles145",
+          "cycles225",
+          "cycles495",
+          "cycles995",
+          "cycles1995",
+          "cycles5195"
+        ]
+      }
+    },
+    {
+      "profile": "10.0",
+      "field": "Parameter.ADCSettings.RegularRank1.RegularChannel1",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select"
+      }
+    },
+    {
+      "profile": "10.0",
+      "field": "Parameter.ADCSettings.RegularRank2.RegularChannel2",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select"
+      }
+    },
+    {
+      "profile": "10.0",
+      "field": "Parameter.ADCSettings.RegularRank3.RegularChannel3",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select"
+      }
+    },
+    {
+      "profile": "10.0",
+      "field": "Parameter.ADCSettings.RegularRank4.RegularChannel4",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select"
+      }
+    },
+    {
+      "profile": "10.0",
+      "field": "Parameter.ADCSettings.RegularRank5.RegularChannel5",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select"
+      }
+    },
+    {
+      "profile": "10.0",
+      "field": "Parameter.ADCSettings.RegularRank6.RegularChannel6",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select"
+      }
+    },
+    {
+      "profile": "10.0",
+      "field": "Parameter.ADCSettings.RegularRank7.RegularChannel7",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select"
+      }
+    },
+    {
+      "profile": "10.0",
+      "field": "Parameter.ADCSettings.RegularRank8.RegularChannel8",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select"
+      }
+    },
+    {
+      "profile": "10.0",
+      "field": "Parameter.ADCSettings.RegularRank9.RegularChannel9",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select"
+      }
+    },
+    {
+      "profile": "10.0",
+      "field": "Parameter.ADCSettings.RegularRank10.RegularChannel10",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select"
+      }
+    },
+    {
+      "profile": "10.0",
+      "field": "Parameter.ADCSettings.RegularRank11.RegularChannel11",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select"
+      }
+    },
+    {
+      "profile": "10.0",
+      "field": "Parameter.ADCSettings.RegularRank12.RegularChannel12",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select"
+      }
+    },
+    {
+      "profile": "10.0",
+      "field": "Parameter.ADCSettings.RegularRank13.RegularChannel13",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select"
+      }
+    },
+    {
+      "profile": "10.0",
+      "field": "Parameter.ADCSettings.RegularRank14.RegularChannel14",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select"
+      }
+    },
+    {
+      "profile": "10.0",
+      "field": "Parameter.WatchDog.EnableWatchDog",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "checkbox"
+      }
+    },
+    {
+      "profile": "10.0",
+      "field": "Parameter.WatchDog.WatchdogMode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "single_regular_channel",
+          "all_regular_channels"
+        ]
+      }
+    },
+    {
+      "profile": "10.0",
+      "field": "Parameter.WatchDog.AnalogWatchDogChannel",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select"
+      }
+    },
+    {
+      "profile": "10.0",
+      "field": "Parameter.WatchDog.HighThreshold",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 4095
+      }
+    },
+    {
+      "profile": "10.0",
+      "field": "Parameter.WatchDog.LowThreshold",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 4095
+      }
+    },
+    {
+      "profile": "10.0",
+      "field": "Parameter.WatchDog.InterruptMode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    }
+  ],
+  "differences": {
+    "added": [
+      "MODE.IN_OPA",
+      "Parameter.ADCSettings.EOCSelection",
+      "Parameter.ADCSettings.ExternalTrigConv",
+      "Parameter.ADCSettings.ExternalTrigConvEdge",
+      "Parameter.ADCSettings.LowPowerAutoWait",
+      "Parameter.ADCSettings.NbrOfConversion",
+      "Parameter.ADCSettings.Overrun",
+      "Parameter.ADCSettings.RegularRank1.RegularChannel1",
+      "Parameter.ADCSettings.RegularRank10.RegularChannel10",
+      "Parameter.ADCSettings.RegularRank11.RegularChannel11",
+      "Parameter.ADCSettings.RegularRank12.RegularChannel12",
+      "Parameter.ADCSettings.RegularRank13.RegularChannel13",
+      "Parameter.ADCSettings.RegularRank14.RegularChannel14",
+      "Parameter.ADCSettings.RegularRank2.RegularChannel2",
+      "Parameter.ADCSettings.RegularRank3.RegularChannel3",
+      "Parameter.ADCSettings.RegularRank4.RegularChannel4",
+      "Parameter.ADCSettings.RegularRank5.RegularChannel5",
+      "Parameter.ADCSettings.RegularRank6.RegularChannel6",
+      "Parameter.ADCSettings.RegularRank7.RegularChannel7",
+      "Parameter.ADCSettings.RegularRank8.RegularChannel8",
+      "Parameter.ADCSettings.RegularRank9.RegularChannel9",
+      "Parameter.ADCSettings.SamplingTimeCommon"
+    ],
+    "removed": [
+      "MODE.EXTIConversionTrigger",
+      "MODE.IN14",
+      "MODE.IN15",
+      "MODE.IN16",
+      "MODE.IN17",
+      "MODE.IN18",
+      "MODE.IN19",
+      "MODE.IN20",
+      "MODE.IN21",
+      "MODE.IN22",
+      "MODE.IN23",
+      "MODE.IN24",
+      "MODE.IN25",
+      "MODE.IN_DAC1",
+      "MODE.IN_DAC2",
+      "MODE.IN_OPA1",
+      "MODE.IN_OPA2",
+      "MODE.IN_OPA3",
+      "Parameter.ADCInjectedConversionMode.EnableInjectedConversions",
+      "Parameter.ADCInjectedConversionMode.ExternalTrigInjecConv",
+      "Parameter.ADCInjectedConversionMode.InjectedConversionMode",
+      "Parameter.ADCInjectedConversionMode.InjectedNbrOfConversion",
+      "Parameter.ADCInjectedConversionMode.InjectedRank1.InjectedChannel1",
+      "Parameter.ADCInjectedConversionMode.InjectedRank1.InjectedOffset1",
+      "Parameter.ADCInjectedConversionMode.InjectedRank1.InjectedSamplingTime1",
+      "Parameter.ADCInjectedConversionMode.InjectedRank2.InjectedChannel2",
+      "Parameter.ADCInjectedConversionMode.InjectedRank2.InjectedOffset2",
+      "Parameter.ADCInjectedConversionMode.InjectedRank2.InjectedSamplingTime2",
+      "Parameter.ADCInjectedConversionMode.InjectedRank3.InjectedChannel3",
+      "Parameter.ADCInjectedConversionMode.InjectedRank3.InjectedOffset3",
+      "Parameter.ADCInjectedConversionMode.InjectedRank3.InjectedSamplingTime3",
+      "Parameter.ADCInjectedConversionMode.InjectedRank4.InjectedChannel4",
+      "Parameter.ADCInjectedConversionMode.InjectedRank4.InjectedOffset4",
+      "Parameter.ADCInjectedConversionMode.InjectedRank4.InjectedSamplingTime4",
+      "Parameter.ADCRegularConversionMode.EnableRegularConversions",
+      "Parameter.ADCRegularConversionMode.ExternalTrigConv",
+      "Parameter.ADCRegularConversionMode.NbrOfConversion",
+      "Parameter.ADCRegularConversionMode.RegularRank1.RegularChannel1",
+      "Parameter.ADCRegularConversionMode.RegularRank1.RegularSamplingTime1",
+      "Parameter.ADCRegularConversionMode.RegularRank10.RegularChannel10",
+      "Parameter.ADCRegularConversionMode.RegularRank10.RegularSamplingTime10",
+      "Parameter.ADCRegularConversionMode.RegularRank11.RegularChannel11",
+      "Parameter.ADCRegularConversionMode.RegularRank11.RegularSamplingTime11",
+      "Parameter.ADCRegularConversionMode.RegularRank12.RegularChannel12",
+      "Parameter.ADCRegularConversionMode.RegularRank12.RegularSamplingTime12",
+      "Parameter.ADCRegularConversionMode.RegularRank13.RegularChannel13",
+      "Parameter.ADCRegularConversionMode.RegularRank13.RegularSamplingTime13",
+      "Parameter.ADCRegularConversionMode.RegularRank14.RegularChannel14",
+      "Parameter.ADCRegularConversionMode.RegularRank14.RegularSamplingTime14",
+      "Parameter.ADCRegularConversionMode.RegularRank15.RegularChannel15",
+      "Parameter.ADCRegularConversionMode.RegularRank15.RegularSamplingTime15",
+      "Parameter.ADCRegularConversionMode.RegularRank16.RegularChannel16",
+      "Parameter.ADCRegularConversionMode.RegularRank16.RegularSamplingTime16",
+      "Parameter.ADCRegularConversionMode.RegularRank2.RegularChannel2",
+      "Parameter.ADCRegularConversionMode.RegularRank2.RegularSamplingTime2",
+      "Parameter.ADCRegularConversionMode.RegularRank3.RegularChannel3",
+      "Parameter.ADCRegularConversionMode.RegularRank3.RegularSamplingTime3",
+      "Parameter.ADCRegularConversionMode.RegularRank4.RegularChannel4",
+      "Parameter.ADCRegularConversionMode.RegularRank4.RegularSamplingTime4",
+      "Parameter.ADCRegularConversionMode.RegularRank5.RegularChannel5",
+      "Parameter.ADCRegularConversionMode.RegularRank5.RegularSamplingTime5",
+      "Parameter.ADCRegularConversionMode.RegularRank6.RegularChannel6",
+      "Parameter.ADCRegularConversionMode.RegularRank6.RegularSamplingTime6",
+      "Parameter.ADCRegularConversionMode.RegularRank7.RegularChannel7",
+      "Parameter.ADCRegularConversionMode.RegularRank7.RegularSamplingTime7",
+      "Parameter.ADCRegularConversionMode.RegularRank8.RegularChannel8",
+      "Parameter.ADCRegularConversionMode.RegularRank8.RegularSamplingTime8",
+      "Parameter.ADCRegularConversionMode.RegularRank9.RegularChannel9",
+      "Parameter.ADCRegularConversionMode.RegularRank9.RegularSamplingTime9",
+      "Parameter.ADCSettings.NbrOfDiscConversion"
+    ],
+    "changed": [
+      "Parameter.ADCSettings.VrefBuffer",
+      "Parameter.WatchDog.WatchdogMode"
+    ]
+  }
+}

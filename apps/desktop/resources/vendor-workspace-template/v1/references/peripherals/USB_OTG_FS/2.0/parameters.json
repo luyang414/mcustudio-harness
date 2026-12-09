@@ -1,0 +1,191 @@
+{
+  "ipType": "USB_OTG_FS",
+  "profiles": {
+    "2.0": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "USBMode": {
+              "label": "USB Mode",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "Dual_Role_Device",
+                  "label": "OTG/Dual_Role_Device",
+                  "signals": [
+                    "DP",
+                    "DM",
+                    "ID"
+                  ]
+                },
+                {
+                  "value": "Host_Only",
+                  "label": "Host_Only",
+                  "signals": [
+                    "DP",
+                    "DM"
+                  ]
+                },
+                {
+                  "value": "Device_Only",
+                  "label": "Device_Only",
+                  "signals": [
+                    "DP",
+                    "DM"
+                  ]
+                }
+              ],
+              "role": "signal-add",
+              "templateInitial": "disable"
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "parameters": {},
+          "groups": {
+            "BaseConfig": {
+              "label": "Base Config",
+              "parameters": {
+                "Speed": {
+                  "label": "Speed",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "Host_Full_Speed",
+                      "label": "Host Full Speed 12MBit/s",
+                      "disabledWhen": {
+                        "USBMode": {
+                          "notIn": [
+                            "Host_Only"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "value": "Host_Low_Speed",
+                      "label": "Host Low Speed 1.5MBit/s",
+                      "disabledWhen": {
+                        "USBMode": {
+                          "notIn": [
+                            "Host_Only"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "value": "Device_Full_Speed",
+                      "label": "Device Full Speed 12MBit/s",
+                      "disabledWhen": {
+                        "USBMode": {
+                          "notIn": [
+                            "Device_Only"
+                          ]
+                        }
+                      }
+                    }
+                  ],
+                  "templateInitial": "Host_Full_Speed"
+                },
+                "LowPower": {
+                  "label": "Low Power",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "Enabled",
+                      "label": "Enabled"
+                    },
+                    {
+                      "value": "Disabled",
+                      "label": "Disabled"
+                    }
+                  ],
+                  "templateInitial": "Disabled",
+                  "appliesWhen": {
+                    "USBMode": {
+                      "eq": "Device_Only"
+                    }
+                  }
+                },
+                "DMAEnable": {
+                  "label": "DMA Enable",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "Enabled",
+                      "label": "Enabled"
+                    },
+                    {
+                      "value": "Disabled",
+                      "label": "Disabled"
+                    }
+                  ],
+                  "templateInitial": "Disabled"
+                },
+                "HostChannels": {
+                  "label": "Host Channels",
+                  "type": "integer",
+                  "min": 1,
+                  "max": 8,
+                  "templateInitial": 8,
+                  "appliesWhen": {
+                    "USBMode": {
+                      "eq": "Host_Only"
+                    }
+                  }
+                },
+                "DevEndpoints": {
+                  "label": "Device Endpoints",
+                  "type": "integer",
+                  "min": 1,
+                  "max": 4,
+                  "templateInitial": 4,
+                  "appliesWhen": {
+                    "USBMode": {
+                      "eq": "Device_Only"
+                    }
+                  }
+                },
+                "PhyInterface": {
+                  "label": "PHY Interface",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "Embedded",
+                      "label": "Embedded PHY"
+                    }
+                  ],
+                  "templateInitial": "Embedded"
+                }
+              }
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    }
+  }
+}

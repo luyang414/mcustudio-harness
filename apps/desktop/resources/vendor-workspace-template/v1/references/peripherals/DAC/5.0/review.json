@@ -1,0 +1,448 @@
+{
+  "ipType": "DAC",
+  "version": "5.0",
+  "sources": [
+    {
+      "path": "v3/ips/DAC/ui/5.0.cjs",
+      "sha256": "710b48b0fd9a910b117288bd425d48ddd8212d29b02bd5e86f37574cf9bef0ba"
+    }
+  ],
+  "gaps": [
+    {
+      "profile": "5.0",
+      "field": "Parameter.Out1Configuration.WaveGenerationMode1",
+      "reason": "unavailable_dependency",
+      "dependencies": [
+        "Enable1",
+        "Trigger1",
+        "firmware"
+      ],
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "triangle",
+          "noise",
+          "ramp"
+        ],
+        "appliesWhen": {
+          "Enable1": {
+            "eq": true
+          },
+          "Trigger1": {
+            "notIn": [
+              "none"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "profile": "5.0",
+      "field": "Parameter.Out1Configuration.MaximumTriangleAmplitude1",
+      "reason": "unavailable_dependency",
+      "dependencies": [
+        "Enable1",
+        "WaveGenerationMode1"
+      ],
+      "shape": {
+        "type": "select",
+        "options": [
+          "triangle1",
+          "triangle3",
+          "triangle7",
+          "triangle15",
+          "triangle31",
+          "triangle63",
+          "triangle127",
+          "triangle255",
+          "triangle511",
+          "triangle1023",
+          "triangle2047",
+          "triangle4095"
+        ],
+        "appliesWhen": {
+          "Enable1": {
+            "eq": true
+          },
+          "WaveGenerationMode1": {
+            "eq": "triangle"
+          }
+        }
+      }
+    },
+    {
+      "profile": "5.0",
+      "field": "Parameter.Out1Configuration.NoiseAmplitude1",
+      "reason": "unavailable_dependency",
+      "dependencies": [
+        "Enable1",
+        "WaveGenerationMode1"
+      ],
+      "shape": {
+        "type": "select",
+        "options": [
+          "lfsr_bit0",
+          "lfsr_bits1_0",
+          "lfsr_bits2_0",
+          "lfsr_bits3_0",
+          "lfsr_bits4_0",
+          "lfsr_bits5_0",
+          "lfsr_bits6_0",
+          "lfsr_bits7_0",
+          "lfsr_bits8_0",
+          "lfsr_bits9_0",
+          "lfsr_bits10_0",
+          "lfsr_bits11_0"
+        ],
+        "appliesWhen": {
+          "Enable1": {
+            "eq": true
+          },
+          "WaveGenerationMode1": {
+            "eq": "noise"
+          }
+        }
+      }
+    },
+    {
+      "profile": "5.0",
+      "field": "Parameter.Out1Configuration.TriggerStep1",
+      "reason": "unavailable_dependency",
+      "dependencies": [
+        "Enable1",
+        "WaveGenerationMode1",
+        "firmware"
+      ],
+      "shape": {
+        "type": "select",
+        "options": [
+          "none",
+          "software",
+          "t1_trgo",
+          "t1_trgo2",
+          "t2_trgo",
+          "t3_trgo",
+          "t8_trgo",
+          "t8_trgo2",
+          "exti_line9",
+          "exti_line10",
+          "epwm1_syncper",
+          "epwm2_syncper",
+          "epwm3_syncper",
+          "epwm4_syncper",
+          "epwm5_syncper",
+          "epwm6_syncper",
+          "rst_comp1_out",
+          "step_comp1_out",
+          "rst_comp2_out",
+          "step_comp2_out",
+          "comp3_out",
+          "comp4_out"
+        ],
+        "appliesWhen": {
+          "Enable1": {
+            "eq": true
+          },
+          "WaveGenerationMode1": {
+            "eq": "ramp"
+          },
+          "firmware": {
+            "notIn": [
+              "ll"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "profile": "5.0",
+      "field": "Parameter.Out1Configuration.RampResetData1",
+      "reason": "unavailable_dependency",
+      "dependencies": [
+        "Enable1",
+        "WaveGenerationMode1",
+        "firmware"
+      ],
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 4095,
+        "appliesWhen": {
+          "Enable1": {
+            "eq": true
+          },
+          "WaveGenerationMode1": {
+            "eq": "ramp"
+          },
+          "firmware": {
+            "notIn": [
+              "ll"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "profile": "5.0",
+      "field": "Parameter.Out1Configuration.RampStepData1",
+      "reason": "unavailable_dependency",
+      "dependencies": [
+        "Enable1",
+        "WaveGenerationMode1",
+        "firmware"
+      ],
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 65535,
+        "appliesWhen": {
+          "Enable1": {
+            "eq": true
+          },
+          "WaveGenerationMode1": {
+            "eq": "ramp"
+          },
+          "firmware": {
+            "notIn": [
+              "ll"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "profile": "5.0",
+      "field": "Parameter.Out2Configuration.WaveGenerationMode2",
+      "reason": "unavailable_dependency",
+      "dependencies": [
+        "Enable2",
+        "Trigger2",
+        "firmware"
+      ],
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "triangle",
+          "noise",
+          "ramp"
+        ],
+        "appliesWhen": {
+          "Enable2": {
+            "eq": true
+          },
+          "Trigger2": {
+            "notIn": [
+              "none"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "profile": "5.0",
+      "field": "Parameter.Out2Configuration.MaximumTriangleAmplitude2",
+      "reason": "unavailable_dependency",
+      "dependencies": [
+        "Enable2",
+        "WaveGenerationMode2"
+      ],
+      "shape": {
+        "type": "select",
+        "options": [
+          "triangle1",
+          "triangle3",
+          "triangle7",
+          "triangle15",
+          "triangle31",
+          "triangle63",
+          "triangle127",
+          "triangle255",
+          "triangle511",
+          "triangle1023",
+          "triangle2047",
+          "triangle4095"
+        ],
+        "appliesWhen": {
+          "Enable2": {
+            "eq": true
+          },
+          "WaveGenerationMode2": {
+            "eq": "triangle"
+          }
+        }
+      }
+    },
+    {
+      "profile": "5.0",
+      "field": "Parameter.Out2Configuration.NoiseAmplitude2",
+      "reason": "unavailable_dependency",
+      "dependencies": [
+        "Enable2",
+        "WaveGenerationMode2"
+      ],
+      "shape": {
+        "type": "select",
+        "options": [
+          "lfsr_bit0",
+          "lfsr_bits1_0",
+          "lfsr_bits2_0",
+          "lfsr_bits3_0",
+          "lfsr_bits4_0",
+          "lfsr_bits5_0",
+          "lfsr_bits6_0",
+          "lfsr_bits7_0",
+          "lfsr_bits8_0",
+          "lfsr_bits9_0",
+          "lfsr_bits10_0",
+          "lfsr_bits11_0"
+        ],
+        "appliesWhen": {
+          "Enable2": {
+            "eq": true
+          },
+          "WaveGenerationMode2": {
+            "eq": "noise"
+          }
+        }
+      }
+    },
+    {
+      "profile": "5.0",
+      "field": "Parameter.Out2Configuration.TriggerStep2",
+      "reason": "unavailable_dependency",
+      "dependencies": [
+        "Enable2",
+        "WaveGenerationMode2",
+        "firmware"
+      ],
+      "shape": {
+        "type": "select",
+        "options": [
+          "none",
+          "software",
+          "t1_trgo",
+          "t1_trgo2",
+          "t2_trgo",
+          "t3_trgo",
+          "t8_trgo",
+          "t8_trgo2",
+          "exti_line9",
+          "exti_line10",
+          "epwm1_syncper",
+          "epwm2_syncper",
+          "epwm3_syncper",
+          "epwm4_syncper",
+          "epwm5_syncper",
+          "epwm6_syncper",
+          "rst_comp1_out",
+          "step_comp1_out",
+          "rst_comp2_out",
+          "step_comp2_out",
+          "comp3_out",
+          "comp4_out"
+        ],
+        "appliesWhen": {
+          "Enable2": {
+            "eq": true
+          },
+          "WaveGenerationMode2": {
+            "eq": "ramp"
+          },
+          "firmware": {
+            "notIn": [
+              "ll"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "profile": "5.0",
+      "field": "Parameter.Out2Configuration.RampResetData2",
+      "reason": "unavailable_dependency",
+      "dependencies": [
+        "Enable2",
+        "WaveGenerationMode2",
+        "firmware"
+      ],
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 4095,
+        "appliesWhen": {
+          "Enable2": {
+            "eq": true
+          },
+          "WaveGenerationMode2": {
+            "eq": "ramp"
+          },
+          "firmware": {
+            "notIn": [
+              "ll"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "profile": "5.0",
+      "field": "Parameter.Out2Configuration.RampStepData2",
+      "reason": "unavailable_dependency",
+      "dependencies": [
+        "Enable2",
+        "WaveGenerationMode2",
+        "firmware"
+      ],
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 65535,
+        "appliesWhen": {
+          "Enable2": {
+            "eq": true
+          },
+          "WaveGenerationMode2": {
+            "eq": "ramp"
+          },
+          "firmware": {
+            "notIn": [
+              "ll"
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "differences": {
+    "added": [
+      "Parameter.Out1Configuration.ConnectOnChipPeripheral1",
+      "Parameter.Out1Configuration.OutputMode1",
+      "Parameter.Out1Configuration.OutputSelect1",
+      "Parameter.Out1Configuration.RampResetData1",
+      "Parameter.Out1Configuration.RampStepData1",
+      "Parameter.Out1Configuration.TriggerStep1",
+      "Parameter.Out1Configuration.VrefSelect1",
+      "Parameter.Out2Configuration.ConnectOnChipPeripheral2",
+      "Parameter.Out2Configuration.OutputMode2",
+      "Parameter.Out2Configuration.OutputSelect2",
+      "Parameter.Out2Configuration.RampResetData2",
+      "Parameter.Out2Configuration.RampStepData2",
+      "Parameter.Out2Configuration.TriggerStep2",
+      "Parameter.Out2Configuration.VrefSelect2"
+    ],
+    "removed": [
+      "Parameter.Out1Configuration.OutputBuffer1",
+      "Parameter.Out2Configuration.OutputBuffer2"
+    ],
+    "changed": [
+      "MODE.Enable1",
+      "MODE.Enable2",
+      "Parameter.Out1Configuration.Trigger1",
+      "Parameter.Out1Configuration.WaveGenerationMode1",
+      "Parameter.Out2Configuration.Trigger2",
+      "Parameter.Out2Configuration.WaveGenerationMode2"
+    ]
+  }
+}

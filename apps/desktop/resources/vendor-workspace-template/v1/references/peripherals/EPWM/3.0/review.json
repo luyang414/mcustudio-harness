@@ -1,0 +1,256 @@
+{
+  "ipType": "EPWM",
+  "version": "3.0",
+  "sources": [
+    {
+      "path": "v3/ips/EPWM/ui/3.0.cjs",
+      "sha256": "78c4b9b45132b6e8275e387ad6bdbb20bbc40a75be3d6f9d3655474148831102"
+    }
+  ],
+  "gaps": [
+    {
+      "profile": "3.0",
+      "field": "MODE.XbarPins.TripSource1",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "select",
+        "options": []
+      }
+    },
+    {
+      "profile": "3.0",
+      "field": "MODE.XbarPins.TripSource2",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "select",
+        "options": []
+      }
+    },
+    {
+      "profile": "3.0",
+      "field": "MODE.XbarPins.TripSource3",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "select",
+        "options": []
+      }
+    },
+    {
+      "profile": "3.0",
+      "field": "MODE.XbarPins.XBarSource4",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "select",
+        "options": []
+      }
+    },
+    {
+      "profile": "3.0",
+      "field": "MODE.XbarPins.SyncSource1",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "select",
+        "options": []
+      }
+    },
+    {
+      "profile": "3.0",
+      "field": "MODE.XbarPins.SyncSource2",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "select",
+        "options": []
+      }
+    },
+    {
+      "profile": "3.0",
+      "field": "MODE.XbarPins.XBarSource7",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "select",
+        "options": []
+      }
+    },
+    {
+      "profile": "3.0",
+      "field": "MODE.XbarPins.XBarSource8",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "select",
+        "options": []
+      }
+    },
+    {
+      "profile": "3.0",
+      "field": "MODE.XbarPins.XBarSource9",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "select",
+        "options": []
+      }
+    },
+    {
+      "profile": "3.0",
+      "field": "MODE.XbarPins.XBarSource10",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "select",
+        "options": []
+      }
+    },
+    {
+      "profile": "3.0",
+      "field": "MODE.XbarPins.XBarSource11",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "select",
+        "options": []
+      }
+    },
+    {
+      "profile": "3.0",
+      "field": "MODE.XbarPins.XBarSource12",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "select",
+        "options": []
+      }
+    },
+    {
+      "profile": "3.0",
+      "field": "MODE.XbarPins.XBarSource13",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "select",
+        "options": []
+      }
+    },
+    {
+      "profile": "3.0",
+      "field": "MODE.XbarPins.XBarSource14",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "select",
+        "options": []
+      }
+    }
+  ],
+  "differences": {
+    "added": [
+      "MODE.Unit1",
+      "MODE.Unit2",
+      "MODE.Unit3",
+      "MODE.Unit4",
+      "MODE.Unit5",
+      "MODE.Unit6",
+      "MODE.XbarPins.SyncSource1",
+      "MODE.XbarPins.SyncSource2",
+      "MODE.XbarPins.TripSource1",
+      "MODE.XbarPins.TripSource2",
+      "MODE.XbarPins.TripSource3",
+      "MODE.XbarPins.XBarSource10",
+      "MODE.XbarPins.XBarSource11",
+      "MODE.XbarPins.XBarSource12",
+      "MODE.XbarPins.XBarSource13",
+      "MODE.XbarPins.XBarSource14",
+      "MODE.XbarPins.XBarSource4",
+      "MODE.XbarPins.XBarSource7",
+      "MODE.XbarPins.XBarSource8",
+      "MODE.XbarPins.XBarSource9"
+    ],
+    "removed": [
+      "MODE.Enable",
+      "Parameter.ADCTrigger.ADCTEnable",
+      "Parameter.ADCTrigger.SOCSource",
+      "Parameter.ADCTrigger.SOCType",
+      "Parameter.AdvancedTrip.AdvDCA1ActionAD",
+      "Parameter.AdvancedTrip.AdvDCA1ActionAU",
+      "Parameter.AdvancedTrip.AdvDCA2ActionAD",
+      "Parameter.AdvancedTrip.AdvDCA2ActionAU",
+      "Parameter.AdvancedTrip.AdvDCB1ActionBD",
+      "Parameter.AdvancedTrip.AdvDCB1ActionBU",
+      "Parameter.AdvancedTrip.AdvDCB2ActionBD",
+      "Parameter.AdvancedTrip.AdvDCB2ActionBU",
+      "Parameter.AdvancedTrip.AdvEnable",
+      "Parameter.AdvancedTrip.AdvTZActionAD",
+      "Parameter.AdvancedTrip.AdvTZActionAU",
+      "Parameter.AdvancedTrip.AdvTZActionBD",
+      "Parameter.AdvancedTrip.AdvTZActionBU",
+      "Parameter.Chopper.CHPDutyCycle",
+      "Parameter.Chopper.CHPEnable",
+      "Parameter.Chopper.CHPFirstPulseWidth",
+      "Parameter.Chopper.CHPFreq",
+      "Parameter.ClockPrescaler",
+      "Parameter.CompareA",
+      "Parameter.CompareB",
+      "Parameter.CompareC",
+      "Parameter.CompareD",
+      "Parameter.CounterMode",
+      "Parameter.DeadBand.DBCounterClock",
+      "Parameter.DeadBand.DBEnable",
+      "Parameter.DeadBand.FEDCount",
+      "Parameter.DeadBand.FEDPolarity",
+      "Parameter.DeadBand.REDCount",
+      "Parameter.DeadBand.REDPolarity",
+      "Parameter.DigitalCompare.DCBlankingEnable",
+      "Parameter.DigitalCompare.DCBlankingInvert",
+      "Parameter.DigitalCompare.DCBlankingLength",
+      "Parameter.DigitalCompare.DCBlankingOffset",
+      "Parameter.DigitalCompare.DCBlankingWindowStart",
+      "Parameter.DigitalCompare.DCEnable",
+      "Parameter.DigitalCompare.DCEventType",
+      "Parameter.DigitalCompare.DCEvt1Condition",
+      "Parameter.DigitalCompare.DCEvt1SignalSource",
+      "Parameter.DigitalCompare.DCEvt1SyncMode",
+      "Parameter.DigitalCompare.DCEvt2Condition",
+      "Parameter.DigitalCompare.DCEvt2SignalSource",
+      "Parameter.DigitalCompare.DCEvt2SyncMode",
+      "Parameter.DigitalCompare.DCFilterEdgeCount",
+      "Parameter.DigitalCompare.DCFilterEdgeMode",
+      "Parameter.DigitalCompare.DCFilterEnable",
+      "Parameter.DigitalCompare.DCFilterSource",
+      "Parameter.DigitalCompare.DCGenerateAdcSoc",
+      "Parameter.DigitalCompare.DCGenerateSyncout",
+      "Parameter.DigitalCompare.DCHighTripCombinationInput",
+      "Parameter.DigitalCompare.DCHighTripInput",
+      "Parameter.DigitalCompare.DCLowTripCombinationInput",
+      "Parameter.DigitalCompare.DCLowTripInput",
+      "Parameter.DigitalCompare.HXBarEnable",
+      "Parameter.DigitalCompare.HXBarMuxNumber",
+      "Parameter.DigitalCompare.HXBarMuxSelect",
+      "Parameter.DigitalCompare.HXBarNumber",
+      "Parameter.DigitalCompare.HXBarPolarity",
+      "Parameter.HighResolution.HRChannel",
+      "Parameter.HighResolution.HREnable",
+      "Parameter.HighResolution.HRValue",
+      "Parameter.HighResolution.MEPEdge",
+      "Parameter.HighSpeedPrescaler",
+      "Parameter.Period",
+      "Parameter.Sync.OneShotSync",
+      "Parameter.Sync.PhaseShift",
+      "Parameter.Sync.PhaseShiftLoad",
+      "Parameter.Sync.SyncEnable",
+      "Parameter.Sync.SyncInSource",
+      "Parameter.Sync.SyncOutMode",
+      "Parameter.TripZone.CBCInterrupt",
+      "Parameter.TripZone.DCAEVT1ActionPWMA",
+      "Parameter.TripZone.DCAEVT1Interrupt",
+      "Parameter.TripZone.DCAEVT2ActionPWMA",
+      "Parameter.TripZone.DCAEVT2Interrupt",
+      "Parameter.TripZone.DCBEVT1ActionPWMB",
+      "Parameter.TripZone.DCBEVT1Interrupt",
+      "Parameter.TripZone.DCBEVT2ActionPWMB",
+      "Parameter.TripZone.DCBEVT2Interrupt",
+      "Parameter.TripZone.OSTInterrupt",
+      "Parameter.TripZone.TZActionA",
+      "Parameter.TripZone.TZActionB",
+      "Parameter.TripZone.TZEnable",
+      "Parameter.TripZone.TZInputSel",
+      "Parameter.TripZone.TZSignal",
+      "Parameter.UpdateInterrupt.IntEnable",
+      "Parameter.UpdateInterrupt.IntEventCount",
+      "Parameter.UpdateInterrupt.IntSource"
+    ],
+    "changed": []
+  }
+}

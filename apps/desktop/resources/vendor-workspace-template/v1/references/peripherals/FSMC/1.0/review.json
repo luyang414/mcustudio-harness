@@ -1,0 +1,1167 @@
+{
+  "ipType": "FSMC",
+  "version": "1.0",
+  "sources": [
+    {
+      "path": "v3/ips/FSMC/ui/1.0.cjs",
+      "sha256": "473855781ae7ca3e5d2f85115da5108719ae3dd8d33467341683f5a91077307e"
+    }
+  ],
+  "gaps": [
+    {
+      "profile": "1.0",
+      "field": "MODE.NorFlashSramLcd0.AddressWidth0",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          {
+            "value": "bits1",
+            "signals": [
+              "A0"
+            ]
+          },
+          {
+            "value": "bits2",
+            "signals": [
+              "A0",
+              "A1"
+            ]
+          },
+          {
+            "value": "bits3",
+            "signals": [
+              "A0",
+              "A1",
+              "A2"
+            ]
+          },
+          {
+            "value": "bits4",
+            "signals": [
+              "A0",
+              "A1",
+              "A2",
+              "A3"
+            ]
+          },
+          {
+            "value": "bits5",
+            "signals": [
+              "A0",
+              "A1",
+              "A2",
+              "A3",
+              "A4"
+            ]
+          },
+          {
+            "value": "bits6",
+            "signals": [
+              "A0",
+              "A1",
+              "A2",
+              "A3",
+              "A4",
+              "A5"
+            ]
+          },
+          {
+            "value": "bits7",
+            "signals": [
+              "A0",
+              "A1",
+              "A2",
+              "A3",
+              "A4",
+              "A5",
+              "A6"
+            ]
+          },
+          {
+            "value": "bits8",
+            "signals": [
+              "A0",
+              "A1",
+              "A2",
+              "A3",
+              "A4",
+              "A5",
+              "A6",
+              "A7"
+            ]
+          },
+          {
+            "value": "bits9",
+            "signals": [
+              "A0",
+              "A1",
+              "A2",
+              "A3",
+              "A4",
+              "A5",
+              "A6",
+              "A7",
+              "A8"
+            ]
+          },
+          {
+            "value": "bits10",
+            "signals": [
+              "A0",
+              "A1",
+              "A2",
+              "A3",
+              "A4",
+              "A5",
+              "A6",
+              "A7",
+              "A8",
+              "A9"
+            ]
+          },
+          {
+            "value": "bits11",
+            "signals": [
+              "A0",
+              "A1",
+              "A2",
+              "A3",
+              "A4",
+              "A5",
+              "A6",
+              "A7",
+              "A8",
+              "A9",
+              "A10"
+            ]
+          },
+          {
+            "value": "bits12",
+            "signals": [
+              "A0",
+              "A1",
+              "A2",
+              "A3",
+              "A4",
+              "A5",
+              "A6",
+              "A7",
+              "A8",
+              "A9",
+              "A10",
+              "A11"
+            ]
+          },
+          {
+            "value": "bits13",
+            "signals": [
+              "A0",
+              "A1",
+              "A2",
+              "A3",
+              "A4",
+              "A5",
+              "A6",
+              "A7",
+              "A8",
+              "A9",
+              "A10",
+              "A11",
+              "A12"
+            ]
+          },
+          {
+            "value": "bits14",
+            "signals": [
+              "A0",
+              "A1",
+              "A2",
+              "A3",
+              "A4",
+              "A5",
+              "A6",
+              "A7",
+              "A8",
+              "A9",
+              "A10",
+              "A11",
+              "A12",
+              "A13"
+            ]
+          },
+          {
+            "value": "bits15",
+            "signals": [
+              "A0",
+              "A1",
+              "A2",
+              "A3",
+              "A4",
+              "A5",
+              "A6",
+              "A7",
+              "A8",
+              "A9",
+              "A10",
+              "A11",
+              "A12",
+              "A13",
+              "A14"
+            ]
+          },
+          {
+            "value": "bits16",
+            "signals": [
+              "A0",
+              "A1",
+              "A2",
+              "A3",
+              "A4",
+              "A5",
+              "A6",
+              "A7",
+              "A8",
+              "A9",
+              "A10",
+              "A11",
+              "A12",
+              "A13",
+              "A14",
+              "A15"
+            ]
+          },
+          {
+            "value": "bits17",
+            "signals": [
+              "A0",
+              "A1",
+              "A2",
+              "A3",
+              "A4",
+              "A5",
+              "A6",
+              "A7",
+              "A8",
+              "A9",
+              "A10",
+              "A11",
+              "A12",
+              "A13",
+              "A14",
+              "A15",
+              "A16"
+            ]
+          },
+          {
+            "value": "bits18",
+            "signals": [
+              "A0",
+              "A1",
+              "A2",
+              "A3",
+              "A4",
+              "A5",
+              "A6",
+              "A7",
+              "A8",
+              "A9",
+              "A10",
+              "A11",
+              "A12",
+              "A13",
+              "A14",
+              "A15",
+              "A16",
+              "A17"
+            ]
+          },
+          {
+            "value": "bits19",
+            "signals": [
+              "A0",
+              "A1",
+              "A2",
+              "A3",
+              "A4",
+              "A5",
+              "A6",
+              "A7",
+              "A8",
+              "A9",
+              "A10",
+              "A11",
+              "A12",
+              "A13",
+              "A14",
+              "A15",
+              "A16",
+              "A17",
+              "A18"
+            ]
+          },
+          {
+            "value": "bits20",
+            "signals": [
+              "A0",
+              "A1",
+              "A2",
+              "A3",
+              "A4",
+              "A5",
+              "A6",
+              "A7",
+              "A8",
+              "A9",
+              "A10",
+              "A11",
+              "A12",
+              "A13",
+              "A14",
+              "A15",
+              "A16",
+              "A17",
+              "A18",
+              "A19"
+            ]
+          },
+          {
+            "value": "bits21",
+            "signals": [
+              "A0",
+              "A1",
+              "A2",
+              "A3",
+              "A4",
+              "A5",
+              "A6",
+              "A7",
+              "A8",
+              "A9",
+              "A10",
+              "A11",
+              "A12",
+              "A13",
+              "A14",
+              "A15",
+              "A16",
+              "A17",
+              "A18",
+              "A19",
+              "A20"
+            ]
+          },
+          {
+            "value": "bits22",
+            "signals": [
+              "A0",
+              "A1",
+              "A2",
+              "A3",
+              "A4",
+              "A5",
+              "A6",
+              "A7",
+              "A8",
+              "A9",
+              "A10",
+              "A11",
+              "A12",
+              "A13",
+              "A14",
+              "A15",
+              "A16",
+              "A17",
+              "A18",
+              "A19",
+              "A20",
+              "A21"
+            ]
+          },
+          {
+            "value": "bits23",
+            "signals": [
+              "A0",
+              "A1",
+              "A2",
+              "A3",
+              "A4",
+              "A5",
+              "A6",
+              "A7",
+              "A8",
+              "A9",
+              "A10",
+              "A11",
+              "A12",
+              "A13",
+              "A14",
+              "A15",
+              "A16",
+              "A17",
+              "A18",
+              "A19",
+              "A20",
+              "A21",
+              "A22"
+            ]
+          },
+          {
+            "value": "bits24",
+            "signals": [
+              "A0",
+              "A1",
+              "A2",
+              "A3",
+              "A4",
+              "A5",
+              "A6",
+              "A7",
+              "A8",
+              "A9",
+              "A10",
+              "A11",
+              "A12",
+              "A13",
+              "A14",
+              "A15",
+              "A16",
+              "A17",
+              "A18",
+              "A19",
+              "A20",
+              "A21",
+              "A22",
+              "A23"
+            ]
+          },
+          {
+            "value": "bits25",
+            "signals": [
+              "A0",
+              "A1",
+              "A2",
+              "A3",
+              "A4",
+              "A5",
+              "A6",
+              "A7",
+              "A8",
+              "A9",
+              "A10",
+              "A11",
+              "A12",
+              "A13",
+              "A14",
+              "A15",
+              "A16",
+              "A17",
+              "A18",
+              "A19",
+              "A20",
+              "A21",
+              "A22",
+              "A23",
+              "A24"
+            ]
+          },
+          {
+            "value": "bits26",
+            "signals": [
+              "A0",
+              "A1",
+              "A2",
+              "A3",
+              "A4",
+              "A5",
+              "A6",
+              "A7",
+              "A8",
+              "A9",
+              "A10",
+              "A11",
+              "A12",
+              "A13",
+              "A14",
+              "A15",
+              "A16",
+              "A17",
+              "A18",
+              "A19",
+              "A20",
+              "A21",
+              "A22",
+              "A23",
+              "A24",
+              "A25"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "MODE.NorFlashSramLcd0.ByteEnable0",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "checkbox",
+        "signals": [
+          "NBL0",
+          "NBL1"
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "MODE.NorFlashSramLcd0.ReadBurstLength0",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "beat1",
+          "beat4",
+          "beat8",
+          "beat16",
+          "beat32",
+          "continuous"
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "MODE.NorFlashSramLcd0.WriteBurstLength0",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "beat1",
+          "beat4",
+          "beat8",
+          "beat16",
+          "beat32",
+          "continuous"
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "MODE.NorFlashSramLcd0.AddressValidSignal0",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "MODE.NorFlashSramLcd0.ByteLaneStrobe0",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "equal_cs",
+          "equal_we"
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "MODE.NorFlashSramLcd0.BurstAlign0",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "any",
+          "beat32",
+          "beat64",
+          "beat128",
+          "beat256"
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "MODE.NorFlashSramLcd1.AddressWidth1",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          {
+            "value": "bits1",
+            "signals": [
+              "A0"
+            ]
+          },
+          {
+            "value": "bits2",
+            "signals": [
+              "A0",
+              "A1"
+            ]
+          },
+          {
+            "value": "bits3",
+            "signals": [
+              "A0",
+              "A1",
+              "A2"
+            ]
+          },
+          {
+            "value": "bits4",
+            "signals": [
+              "A0",
+              "A1",
+              "A2",
+              "A3"
+            ]
+          },
+          {
+            "value": "bits5",
+            "signals": [
+              "A0",
+              "A1",
+              "A2",
+              "A3",
+              "A4"
+            ]
+          },
+          {
+            "value": "bits6",
+            "signals": [
+              "A0",
+              "A1",
+              "A2",
+              "A3",
+              "A4",
+              "A5"
+            ]
+          },
+          {
+            "value": "bits7",
+            "signals": [
+              "A0",
+              "A1",
+              "A2",
+              "A3",
+              "A4",
+              "A5",
+              "A6"
+            ]
+          },
+          {
+            "value": "bits8",
+            "signals": [
+              "A0",
+              "A1",
+              "A2",
+              "A3",
+              "A4",
+              "A5",
+              "A6",
+              "A7"
+            ]
+          },
+          {
+            "value": "bits9",
+            "signals": [
+              "A0",
+              "A1",
+              "A2",
+              "A3",
+              "A4",
+              "A5",
+              "A6",
+              "A7",
+              "A8"
+            ]
+          },
+          {
+            "value": "bits10",
+            "signals": [
+              "A0",
+              "A1",
+              "A2",
+              "A3",
+              "A4",
+              "A5",
+              "A6",
+              "A7",
+              "A8",
+              "A9"
+            ]
+          },
+          {
+            "value": "bits11",
+            "signals": [
+              "A0",
+              "A1",
+              "A2",
+              "A3",
+              "A4",
+              "A5",
+              "A6",
+              "A7",
+              "A8",
+              "A9",
+              "A10"
+            ]
+          },
+          {
+            "value": "bits12",
+            "signals": [
+              "A0",
+              "A1",
+              "A2",
+              "A3",
+              "A4",
+              "A5",
+              "A6",
+              "A7",
+              "A8",
+              "A9",
+              "A10",
+              "A11"
+            ]
+          },
+          {
+            "value": "bits13",
+            "signals": [
+              "A0",
+              "A1",
+              "A2",
+              "A3",
+              "A4",
+              "A5",
+              "A6",
+              "A7",
+              "A8",
+              "A9",
+              "A10",
+              "A11",
+              "A12"
+            ]
+          },
+          {
+            "value": "bits14",
+            "signals": [
+              "A0",
+              "A1",
+              "A2",
+              "A3",
+              "A4",
+              "A5",
+              "A6",
+              "A7",
+              "A8",
+              "A9",
+              "A10",
+              "A11",
+              "A12",
+              "A13"
+            ]
+          },
+          {
+            "value": "bits15",
+            "signals": [
+              "A0",
+              "A1",
+              "A2",
+              "A3",
+              "A4",
+              "A5",
+              "A6",
+              "A7",
+              "A8",
+              "A9",
+              "A10",
+              "A11",
+              "A12",
+              "A13",
+              "A14"
+            ]
+          },
+          {
+            "value": "bits16",
+            "signals": [
+              "A0",
+              "A1",
+              "A2",
+              "A3",
+              "A4",
+              "A5",
+              "A6",
+              "A7",
+              "A8",
+              "A9",
+              "A10",
+              "A11",
+              "A12",
+              "A13",
+              "A14",
+              "A15"
+            ]
+          },
+          {
+            "value": "bits17",
+            "signals": [
+              "A0",
+              "A1",
+              "A2",
+              "A3",
+              "A4",
+              "A5",
+              "A6",
+              "A7",
+              "A8",
+              "A9",
+              "A10",
+              "A11",
+              "A12",
+              "A13",
+              "A14",
+              "A15",
+              "A16"
+            ]
+          },
+          {
+            "value": "bits18",
+            "signals": [
+              "A0",
+              "A1",
+              "A2",
+              "A3",
+              "A4",
+              "A5",
+              "A6",
+              "A7",
+              "A8",
+              "A9",
+              "A10",
+              "A11",
+              "A12",
+              "A13",
+              "A14",
+              "A15",
+              "A16",
+              "A17"
+            ]
+          },
+          {
+            "value": "bits19",
+            "signals": [
+              "A0",
+              "A1",
+              "A2",
+              "A3",
+              "A4",
+              "A5",
+              "A6",
+              "A7",
+              "A8",
+              "A9",
+              "A10",
+              "A11",
+              "A12",
+              "A13",
+              "A14",
+              "A15",
+              "A16",
+              "A17",
+              "A18"
+            ]
+          },
+          {
+            "value": "bits20",
+            "signals": [
+              "A0",
+              "A1",
+              "A2",
+              "A3",
+              "A4",
+              "A5",
+              "A6",
+              "A7",
+              "A8",
+              "A9",
+              "A10",
+              "A11",
+              "A12",
+              "A13",
+              "A14",
+              "A15",
+              "A16",
+              "A17",
+              "A18",
+              "A19"
+            ]
+          },
+          {
+            "value": "bits21",
+            "signals": [
+              "A0",
+              "A1",
+              "A2",
+              "A3",
+              "A4",
+              "A5",
+              "A6",
+              "A7",
+              "A8",
+              "A9",
+              "A10",
+              "A11",
+              "A12",
+              "A13",
+              "A14",
+              "A15",
+              "A16",
+              "A17",
+              "A18",
+              "A19",
+              "A20"
+            ]
+          },
+          {
+            "value": "bits22",
+            "signals": [
+              "A0",
+              "A1",
+              "A2",
+              "A3",
+              "A4",
+              "A5",
+              "A6",
+              "A7",
+              "A8",
+              "A9",
+              "A10",
+              "A11",
+              "A12",
+              "A13",
+              "A14",
+              "A15",
+              "A16",
+              "A17",
+              "A18",
+              "A19",
+              "A20",
+              "A21"
+            ]
+          },
+          {
+            "value": "bits23",
+            "signals": [
+              "A0",
+              "A1",
+              "A2",
+              "A3",
+              "A4",
+              "A5",
+              "A6",
+              "A7",
+              "A8",
+              "A9",
+              "A10",
+              "A11",
+              "A12",
+              "A13",
+              "A14",
+              "A15",
+              "A16",
+              "A17",
+              "A18",
+              "A19",
+              "A20",
+              "A21",
+              "A22"
+            ]
+          },
+          {
+            "value": "bits24",
+            "signals": [
+              "A0",
+              "A1",
+              "A2",
+              "A3",
+              "A4",
+              "A5",
+              "A6",
+              "A7",
+              "A8",
+              "A9",
+              "A10",
+              "A11",
+              "A12",
+              "A13",
+              "A14",
+              "A15",
+              "A16",
+              "A17",
+              "A18",
+              "A19",
+              "A20",
+              "A21",
+              "A22",
+              "A23"
+            ]
+          },
+          {
+            "value": "bits25",
+            "signals": [
+              "A0",
+              "A1",
+              "A2",
+              "A3",
+              "A4",
+              "A5",
+              "A6",
+              "A7",
+              "A8",
+              "A9",
+              "A10",
+              "A11",
+              "A12",
+              "A13",
+              "A14",
+              "A15",
+              "A16",
+              "A17",
+              "A18",
+              "A19",
+              "A20",
+              "A21",
+              "A22",
+              "A23",
+              "A24"
+            ]
+          },
+          {
+            "value": "bits26",
+            "signals": [
+              "A0",
+              "A1",
+              "A2",
+              "A3",
+              "A4",
+              "A5",
+              "A6",
+              "A7",
+              "A8",
+              "A9",
+              "A10",
+              "A11",
+              "A12",
+              "A13",
+              "A14",
+              "A15",
+              "A16",
+              "A17",
+              "A18",
+              "A19",
+              "A20",
+              "A21",
+              "A22",
+              "A23",
+              "A24",
+              "A25"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "MODE.NorFlashSramLcd1.ByteEnable1",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "checkbox",
+        "signals": [
+          "NBL0",
+          "NBL1"
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "MODE.NorFlashSramLcd1.ReadBurstLength1",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "beat1",
+          "beat4",
+          "beat8",
+          "beat16",
+          "beat32",
+          "continuous"
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "MODE.NorFlashSramLcd1.WriteBurstLength1",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "beat1",
+          "beat4",
+          "beat8",
+          "beat16",
+          "beat32",
+          "continuous"
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "MODE.NorFlashSramLcd1.AddressValidSignal1",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "MODE.NorFlashSramLcd1.ByteLaneStrobe1",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "equal_cs",
+          "equal_we"
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "MODE.NorFlashSramLcd1.BurstAlign1",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "any",
+          "beat32",
+          "beat64",
+          "beat128",
+          "beat256"
+        ]
+      }
+    }
+  ],
+  "differences": {
+    "added": [],
+    "removed": [],
+    "changed": []
+  }
+}

@@ -25,6 +25,7 @@ export function buildCandidate({ bundle, sourcesRoot, module, parseInputs }) {
   const { part, package: packageName } = request.target
   const [{ instance, clock, baud }] = result.peripherals
   assert.equal(instance, request.task.instance)
+  assert.ok(Number.isSafeInteger(baud.value) && baud.value > 0, 'invalid example SDK baud rate')
 
   const knowledge = join(bundle, 'references/knowledge')
   const sourcesDir = join(bundle, 'references/sources')
@@ -70,10 +71,16 @@ export function buildCandidate({ bundle, sourcesRoot, module, parseInputs }) {
   })
   json(knowledge, device + '/ips.json', { instances: { [instance]: { ipType: 'USART', profile: 'sample', rcc: { source: 'PCLK' } } } })
   json(knowledge, 'clock.json', {
-    format: 'mcu-clock-tree/1', nodes: [{ id: 'PCLK', kind: 'source', hz: clock.value }], consumerPaths: { [instance]: ['PCLK'] }
+    format: 'mcu-clock-tree/1',
+    nodes: [
+      { id: 'PCLK_SRC', kind: 'source', label: 'Example PCLK', fixedHz: Number(clock.value) },
+      { id: instance + '_CLK', kind: 'output', label: instance, inid: 'PCLK_SRC' },
+    ],
+    consumerPaths: { [instance]: ['PCLK_SRC', instance + '_CLK'] }
   })
   json(knowledge, 'ips/USART/parameters.json', {
-    profiles: { sample: { parameters: { baudRate: { type: 'integer', default: baud.value } } } }
+    ipType: 'USART',
+    profiles: { sample: { parameters: { baudRate: { type: 'integer', unit: 'bit/s', referenceValue: baud.value } } } }
   })
   write(knowledge, 'ips/USART/guide.md', '# Synthetic USART example\n\nConsult the source table for the TX pad and AF.\n')
   addEvidence('rcc:' + instance + ':source', [clock.evidence])

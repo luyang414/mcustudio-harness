@@ -1,0 +1,57 @@
+{
+  "ipType": "I2C",
+  "version": "4.0",
+  "sources": [
+    {
+      "path": "v3/ips/I2C/ui/4.0.cjs",
+      "sha256": "a49bcdd57539b126eb53248442cd913fb6a4568fabc092c1d0b7879d518810bb"
+    }
+  ],
+  "gaps": [
+    {
+      "profile": "4.0",
+      "field": "Parameter.I2CSpeedMode",
+      "reason": "initial_value_requires_review"
+    },
+    {
+      "profile": "4.0",
+      "field": "Parameter.DutyCycle",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "2",
+          "16_9"
+        ]
+      }
+    },
+    {
+      "profile": "4.0",
+      "field": "Parameter.TypeAcknowledge",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "ACK",
+          "NACK"
+        ]
+      }
+    }
+  ],
+  "differences": {
+    "added": [
+      "Parameter.OwnAddress3",
+      "Parameter.TripleAddressMode",
+      "Parameter.TypeAcknowledge"
+    ],
+    "removed": [],
+    "changed": [
+      "Parameter.ClockSpeed",
+      "Parameter.DualAddressMode",
+      "Parameter.DutyCycle",
+      "Parameter.GeneralCallMode",
+      "Parameter.I2CSpeedMode",
+      "Parameter.OwnAddress2"
+    ]
+  }
+}

@@ -520,11 +520,12 @@ describe('knowledge-view-reader', () => {
     expect(partial.clock.selected?.activePath).toBeNull()
   })
 
-  const realPack = 'D:/WorkSpace/AI/chip-knowledge-design/build/knowledge-skills/kb-mcu-puya-py32f072e'
-  it.skipIf(!existsSync(join(realPack, 'manifest.json')))('reads the real PY32F072E pack with the same rules', () => {
-    const manifest = verifyProjectSkill(realPack)
+  const realPack = process.env.MCU_KNOWLEDGE_ACCEPTANCE_PACK
+  it.skipIf(realPack === undefined || !existsSync(join(realPack, 'manifest.json')))('reads a locally accepted pack with the same rules', () => {
+    const pack = realPack!
+    const manifest = verifyProjectSkill(pack)
     const views = readKnowledgeViewsFromSource(
-      { directory: realPack, manifest },
+      { directory: pack, manifest },
       {
         part: 'PY32F072R1BT7-E', packageName: 'LQFP64', instance: 'ADC1',
         clockInputs: clockConfig(
@@ -547,7 +548,7 @@ describe('knowledge-view-reader', () => {
     expect(views.clock.selected?.values).toMatchObject({ PCLK_CLK: 6_000_000, ADC_CLK: 3_000_000 })
 
     const complete = readKnowledgeViewsFromSource(
-      { directory: realPack, manifest },
+      { directory: pack, manifest },
       {
         part: 'PY32F072R1BT7-E', packageName: 'LQFP64', instance: 'TIM2',
         clockInputs: clockConfig(

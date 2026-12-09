@@ -1,0 +1,705 @@
+{
+  "ipType": "USART",
+  "profiles": {
+    "3.0": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "Mode": {
+              "type": "enum",
+              "label": "Mode",
+              "templateInitial": "disable",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "Asynchronous",
+                  "label": "Asynchronous",
+                  "signals": [
+                    "TX",
+                    "RX"
+                  ]
+                },
+                {
+                  "value": "Synchronous",
+                  "label": "Synchronous",
+                  "signals": [
+                    "TX",
+                    "RX",
+                    "CK"
+                  ]
+                },
+                {
+                  "value": "SingleWire",
+                  "label": "Single Wire(Half-Duplex)",
+                  "signals": [
+                    "TX"
+                  ]
+                },
+                {
+                  "value": "MultiprocessorCommunication",
+                  "label": "Multiprocessor Communication",
+                  "signals": [
+                    "TX",
+                    "RX"
+                  ]
+                },
+                {
+                  "value": "IRDA",
+                  "label": "IrDA",
+                  "signals": [
+                    "TX",
+                    "RX"
+                  ]
+                },
+                {
+                  "value": "LIN",
+                  "label": "LIN",
+                  "signals": [
+                    "TX",
+                    "RX"
+                  ]
+                },
+                {
+                  "value": "SmartCard",
+                  "label": "SmartCard",
+                  "signals": [
+                    "TX"
+                  ]
+                },
+                {
+                  "value": "SmartCardWithCardClock",
+                  "label": "SmartCard with Card Clock",
+                  "signals": [
+                    "TX",
+                    "CK"
+                  ]
+                }
+              ],
+              "role": "mode"
+            },
+            "HardwareFlowControl": {
+              "type": "enum",
+              "label": "Hardware Flow Control",
+              "appliesWhen": {
+                "Mode": {
+                  "in": [
+                    "Asynchronous",
+                    "SingleWire",
+                    "MultiprocessorCommunication"
+                  ]
+                }
+              },
+              "templateInitial": "disable",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "RTS",
+                  "label": "RTS Only",
+                  "signals": [
+                    "RTS"
+                  ]
+                },
+                {
+                  "value": "CTS",
+                  "label": "CTS Only",
+                  "signals": [
+                    "CTS"
+                  ]
+                },
+                {
+                  "value": "RTS_CTS",
+                  "label": "RTS/CTS",
+                  "signals": [
+                    "RTS",
+                    "CTS"
+                  ]
+                }
+              ],
+              "role": "signal-add"
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "groups": {
+            "BasicParameters": {
+              "label": "Basic Parameters",
+              "parameters": {
+                "BaudRate": {
+                  "type": "integer",
+                  "label": "Baud Rate (Bits/s)",
+                  "templateInitial": 115200,
+                  "min": 245,
+                  "max": 1000000,
+                  "unit": "bit/s"
+                },
+                "StopBits": {
+                  "type": "enum",
+                  "label": "Stop Bits",
+                  "appliesWhen": {
+                    "Mode": {
+                      "notIn": [
+                        "IRDA"
+                      ]
+                    }
+                  },
+                  "templateInitial": "1",
+                  "options": [
+                    {
+                      "value": "0_5",
+                      "label": "0.5"
+                    },
+                    {
+                      "value": "1",
+                      "label": "1",
+                      "disabledWhen": {
+                        "Mode": {
+                          "in": [
+                            "SmartCard",
+                            "SmartCardWithCardClock"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "value": "1_5",
+                      "label": "1.5"
+                    },
+                    {
+                      "value": "2",
+                      "label": "2",
+                      "disabledWhen": {
+                        "Mode": {
+                          "in": [
+                            "SmartCard",
+                            "SmartCardWithCardClock"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                },
+                "WordLength": {
+                  "type": "enum",
+                  "label": "Word Length",
+                  "templateInitial": "8",
+                  "options": [
+                    {
+                      "value": "8",
+                      "label": "8 Bits"
+                    },
+                    {
+                      "value": "9",
+                      "label": "9 Bits"
+                    }
+                  ]
+                },
+                "Parity": {
+                  "type": "enum",
+                  "label": "Parity",
+                  "templateInitial": "None",
+                  "options": [
+                    {
+                      "value": "None",
+                      "label": "None"
+                    },
+                    {
+                      "value": "Even",
+                      "label": "Even"
+                    },
+                    {
+                      "value": "Odd",
+                      "label": "Odd"
+                    }
+                  ]
+                }
+              }
+            },
+            "AdvancedParameters": {
+              "label": "Advanced Parameters",
+              "parameters": {
+                "DataDirection": {
+                  "type": "enum",
+                  "label": "Data Direction",
+                  "templateInitial": "TX_RX",
+                  "options": [
+                    {
+                      "value": "RX",
+                      "label": "Receive Only"
+                    },
+                    {
+                      "value": "TX",
+                      "label": "Transmit Only"
+                    },
+                    {
+                      "value": "TX_RX",
+                      "label": "Receive and Transmit"
+                    }
+                  ],
+                  "role": "direction",
+                  "signalMap": {
+                    "RX": [
+                      "RX"
+                    ],
+                    "TX": [
+                      "TX"
+                    ],
+                    "TX_RX": [
+                      "TX",
+                      "RX"
+                    ]
+                  }
+                },
+                "OverSampling": {
+                  "type": "enum",
+                  "label": "Over Sampling",
+                  "appliesWhen": {
+                    "Mode": {
+                      "in": [
+                        "Asynchronous",
+                        "SingleWire",
+                        "MultiprocessorCommunication"
+                      ]
+                    }
+                  },
+                  "templateInitial": "16",
+                  "options": [
+                    {
+                      "value": "8",
+                      "label": "8 Samples"
+                    },
+                    {
+                      "value": "16",
+                      "label": "16 Samples"
+                    }
+                  ]
+                },
+                "WakeUpMethod": {
+                  "type": "enum",
+                  "label": "Wake Up Method",
+                  "appliesWhen": {
+                    "Mode": {
+                      "in": [
+                        "MultiprocessorCommunication"
+                      ]
+                    }
+                  },
+                  "templateInitial": "IdleLine",
+                  "options": [
+                    {
+                      "value": "IdleLine",
+                      "label": "Idle Line"
+                    },
+                    {
+                      "value": "AddressMask",
+                      "label": "Address Mask"
+                    }
+                  ]
+                },
+                "Address": {
+                  "type": "integer",
+                  "label": "Address",
+                  "appliesWhen": {
+                    "Mode": {
+                      "eq": "MultiprocessorCommunication"
+                    },
+                    "WakeUpMethod": {
+                      "eq": "AddressMask"
+                    }
+                  },
+                  "templateInitial": 0,
+                  "min": 0,
+                  "max": 15
+                },
+                "NACKIfParityError": {
+                  "type": "enum",
+                  "label": "NACK If Parity Error",
+                  "appliesWhen": {
+                    "Mode": {
+                      "in": [
+                        "SmartCard",
+                        "SmartCardWithCardClock"
+                      ]
+                    }
+                  },
+                  "templateInitial": "Enable",
+                  "options": [
+                    {
+                      "value": "Enable",
+                      "label": "Enable"
+                    },
+                    {
+                      "value": "Disable",
+                      "label": "Disable"
+                    }
+                  ]
+                },
+                "GuardTime": {
+                  "type": "integer",
+                  "label": "Guard Time",
+                  "appliesWhen": {
+                    "Mode": {
+                      "in": [
+                        "SmartCard",
+                        "SmartCardWithCardClock"
+                      ]
+                    }
+                  },
+                  "templateInitial": 0,
+                  "min": 0,
+                  "max": 255
+                },
+                "TimeOutEnable": {
+                  "type": "enum",
+                  "label": "Receiver TimeOut State",
+                  "appliesWhen": {
+                    "Mode": {
+                      "in": [
+                        "SmartCard",
+                        "SmartCardWithCardClock"
+                      ]
+                    }
+                  },
+                  "templateInitial": "Disable",
+                  "options": [
+                    {
+                      "value": "Disable",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "Enable",
+                      "label": "Enable"
+                    }
+                  ]
+                },
+                "TimeOutValue": {
+                  "type": "integer",
+                  "label": "Receiver TimeOut Value",
+                  "appliesWhen": {
+                    "Mode": {
+                      "in": [
+                        "SmartCard",
+                        "SmartCardWithCardClock"
+                      ]
+                    },
+                    "TimeOutEnable": {
+                      "eq": "Enable"
+                    }
+                  },
+                  "templateInitial": 0,
+                  "min": 0,
+                  "max": 16777215
+                },
+                "BlockLength": {
+                  "type": "integer",
+                  "label": "SmartCard Block Length",
+                  "appliesWhen": {
+                    "Mode": {
+                      "in": [
+                        "SmartCard",
+                        "SmartCardWithCardClock"
+                      ]
+                    }
+                  },
+                  "templateInitial": 0,
+                  "min": 0,
+                  "max": 255
+                },
+                "AutoRetryCount": {
+                  "type": "integer",
+                  "label": "Number of retries in receive and transmit mode",
+                  "appliesWhen": {
+                    "Mode": {
+                      "in": [
+                        "SmartCard",
+                        "SmartCardWithCardClock"
+                      ]
+                    }
+                  },
+                  "templateInitial": 0,
+                  "min": 0,
+                  "max": 7
+                },
+                "IrDaMode": {
+                  "type": "enum",
+                  "label": "IrDa Mode",
+                  "appliesWhen": {
+                    "Mode": {
+                      "in": [
+                        "IRDA"
+                      ]
+                    }
+                  },
+                  "templateInitial": "Normal",
+                  "options": [
+                    {
+                      "value": "Normal",
+                      "label": "Normal Power"
+                    },
+                    {
+                      "value": "LowPower",
+                      "label": "Low Power"
+                    }
+                  ]
+                },
+                "BreakDetectLength": {
+                  "type": "enum",
+                  "label": "Break Detect Length",
+                  "appliesWhen": {
+                    "Mode": {
+                      "in": [
+                        "LIN"
+                      ]
+                    }
+                  },
+                  "templateInitial": "10",
+                  "options": [
+                    {
+                      "value": "10",
+                      "label": "10 Bits"
+                    },
+                    {
+                      "value": "11",
+                      "label": "11 Bits"
+                    }
+                  ]
+                },
+                "PrescalerIrDA": {
+                  "type": "integer",
+                  "label": "Prescaler(IrDA)",
+                  "appliesWhen": {
+                    "Mode": {
+                      "in": [
+                        "IRDA"
+                      ]
+                    }
+                  },
+                  "templateInitial": 1,
+                  "min": 0,
+                  "max": 255
+                }
+              }
+            },
+            "ClockParameters": {
+              "label": "Clock Parameters",
+              "parameters": {
+                "Prescaler": {
+                  "type": "integer",
+                  "label": "Prescaler",
+                  "appliesWhen": {
+                    "Mode": {
+                      "in": [
+                        "SmartCardWithCardClock"
+                      ]
+                    }
+                  },
+                  "templateInitial": 10,
+                  "min": 1,
+                  "max": 31
+                },
+                "ClockPolarity": {
+                  "type": "enum",
+                  "label": "Clock Polarity(CPOL)",
+                  "appliesWhen": {
+                    "Mode": {
+                      "in": [
+                        "Synchronous",
+                        "SmartCardWithCardClock"
+                      ]
+                    }
+                  },
+                  "templateInitial": "Low",
+                  "options": [
+                    {
+                      "value": "Low",
+                      "label": "Low"
+                    },
+                    {
+                      "value": "High",
+                      "label": "High"
+                    }
+                  ]
+                },
+                "ClockPhase": {
+                  "type": "enum",
+                  "label": "Clock Phase(CPHA)",
+                  "appliesWhen": {
+                    "Mode": {
+                      "in": [
+                        "Synchronous",
+                        "SmartCardWithCardClock"
+                      ]
+                    }
+                  },
+                  "templateInitial": "1",
+                  "options": [
+                    {
+                      "value": "1",
+                      "label": "1 Edge"
+                    },
+                    {
+                      "value": "2",
+                      "label": "2 Edge"
+                    }
+                  ]
+                },
+                "ClockLastBit": {
+                  "type": "enum",
+                  "label": "Clock Last Bit",
+                  "appliesWhen": {
+                    "Mode": {
+                      "in": [
+                        "Synchronous",
+                        "SmartCardWithCardClock"
+                      ]
+                    }
+                  },
+                  "templateInitial": "Disable",
+                  "options": [
+                    {
+                      "value": "Disable",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "Enable",
+                      "label": "Enable"
+                    }
+                  ]
+                }
+              }
+            },
+            "AdvancedFeatures": {
+              "label": "Advanced Features",
+              "parameters": {
+                "AutoBaudrate": {
+                  "type": "enum",
+                  "label": "Auto BaudRate",
+                  "appliesWhen": {
+                    "Mode": {
+                      "in": [
+                        "Asynchronous",
+                        "SingleWire",
+                        "MultiprocessorCommunication",
+                        "LIN"
+                      ]
+                    }
+                  },
+                  "templateInitial": "Disable",
+                  "options": [
+                    {
+                      "value": "Disable",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "Enable",
+                      "label": "Enable"
+                    }
+                  ]
+                },
+                "AutoBaudrateMode": {
+                  "type": "enum",
+                  "label": "Auto BaudRate Mode",
+                  "appliesWhen": {
+                    "Mode": {
+                      "in": [
+                        "Asynchronous",
+                        "SingleWire",
+                        "MultiprocessorCommunication",
+                        "LIN"
+                      ]
+                    },
+                    "AutoBaudrate": {
+                      "eq": "Enable"
+                    }
+                  },
+                  "templateInitial": "ONSTARTBIT",
+                  "options": [
+                    {
+                      "value": "ONSTARTBIT",
+                      "label": "ON START BIT"
+                    },
+                    {
+                      "value": "ONFALLINGEDGE",
+                      "label": "ON FALLING EDGE"
+                    }
+                  ]
+                },
+                "DataInvert": {
+                  "type": "enum",
+                  "label": "Data Inversion",
+                  "templateInitial": "Disable",
+                  "options": [
+                    {
+                      "value": "Disable",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "Enable",
+                      "label": "Enable"
+                    }
+                  ]
+                },
+                "Swap": {
+                  "type": "enum",
+                  "label": "TX and RX Pins Swapping",
+                  "templateInitial": "Disable",
+                  "options": [
+                    {
+                      "value": "Disable",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "Enable",
+                      "label": "Enable"
+                    }
+                  ]
+                },
+                "MSBFirst": {
+                  "type": "enum",
+                  "label": "MSB First",
+                  "templateInitial": "Disable",
+                  "options": [
+                    {
+                      "value": "Disable",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "Enable",
+                      "label": "Enable"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    }
+  }
+}

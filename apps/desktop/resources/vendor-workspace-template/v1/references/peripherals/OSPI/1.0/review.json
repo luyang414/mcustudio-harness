@@ -1,0 +1,155 @@
+{
+  "ipType": "OSPI",
+  "version": "1.0",
+  "sources": [
+    {
+      "path": "v3/ips/OSPI/ui/1.0.cjs",
+      "sha256": "d0a0a0a0176cebd4c040cb84aa45405803c79459b5171decc3aa1b3f73c2f7ab"
+    }
+  ],
+  "gaps": [
+    {
+      "profile": "1.0",
+      "field": "MODE.Data",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          {
+            "value": "IO_1_0",
+            "signals": [
+              "IO1",
+              "IO0"
+            ]
+          },
+          {
+            "value": "IO_3_0",
+            "signals": [
+              "IO3",
+              "IO2",
+              "IO1",
+              "IO0"
+            ]
+          },
+          {
+            "value": "IO_5_4",
+            "signals": [
+              "IO5",
+              "IO4"
+            ]
+          },
+          {
+            "value": "IO_7_4",
+            "signals": [
+              "IO7",
+              "IO6",
+              "IO5",
+              "IO4"
+            ]
+          },
+          {
+            "value": "IO_Dual",
+            "signals": [
+              "IO5",
+              "IO4",
+              "IO1",
+              "IO0"
+            ]
+          },
+          {
+            "value": "IO_Octo",
+            "signals": [
+              "IO7",
+              "IO6",
+              "IO5",
+              "IO4",
+              "IO3",
+              "IO2",
+              "IO1",
+              "IO0"
+            ]
+          },
+          {
+            "value": "INTERNAL_IO_1_0",
+            "signals": [
+              "INTERNAL_IO1",
+              "INTERNAL_IO0"
+            ]
+          },
+          {
+            "value": "INTERNAL_IO_3_0",
+            "signals": [
+              "INTERNAL_IO3",
+              "INTERNAL_IO2",
+              "INTERNAL_IO1",
+              "INTERNAL_IO0"
+            ]
+          },
+          {
+            "value": "INTERNAL_IO_5_4",
+            "signals": [
+              "INTERNAL_IO5",
+              "INTERNAL_IO4"
+            ]
+          },
+          {
+            "value": "INTERNAL_IO_7_4",
+            "signals": [
+              "INTERNAL_IO7",
+              "INTERNAL_IO6",
+              "INTERNAL_IO5",
+              "INTERNAL_IO4"
+            ]
+          },
+          {
+            "value": "INTERNAL_IO_Dual",
+            "signals": [
+              "INTERNAL_IO5",
+              "INTERNAL_IO4",
+              "INTERNAL_IO1",
+              "INTERNAL_IO0"
+            ]
+          },
+          {
+            "value": "INTERNAL_IO_Octo",
+            "signals": [
+              "INTERNAL_IO7",
+              "INTERNAL_IO6",
+              "INTERNAL_IO5",
+              "INTERNAL_IO4",
+              "INTERNAL_IO3",
+              "INTERNAL_IO2",
+              "INTERNAL_IO1",
+              "INTERNAL_IO0"
+            ]
+          }
+        ],
+        "appliesWhen": {
+          "Mode": {
+            "notIn": [
+              "disable"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.DualFlash",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "select",
+        "options": [
+          "OSPI_DUALFLASH_DISABLE",
+          "OSPI_DUALFLASH_ENABLE"
+        ]
+      }
+    }
+  ],
+  "differences": {
+    "added": [],
+    "removed": [],
+    "changed": []
+  }
+}

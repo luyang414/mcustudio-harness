@@ -1,0 +1,1679 @@
+{
+  "templateSource": {
+    "repository": "chip-template-generate-v2",
+    "revision": "3fc0f864b02e6721debc4632ecf6a846b8791e4a",
+    "sha256LineEndings": "LF"
+  },
+  "peripherals": [
+    {
+      "ipType": "ADC",
+      "availableVersions": [
+        "1.0",
+        "2.0",
+        "2.1",
+        "3.0",
+        "4.0",
+        "5.0",
+        "6.0",
+        "7.0",
+        "8.0",
+        "8.1",
+        "8.2",
+        "9.0",
+        "10.0",
+        "F032"
+      ],
+      "versions": [
+        {
+          "version": "1.0",
+          "parameters": "ADC/1.0/parameters.json",
+          "guide": "ADC/1.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/ADC/ui/1.0/ui.cjs",
+              "sha256": "7aac41213793cff06f040cccdab082db282547c7a9d40d213c82f6f1bb5373de"
+            }
+          ],
+          "sourceContext": "PY32F072E",
+          "status": "published-reference"
+        },
+        {
+          "version": "8.1",
+          "parameters": "ADC/8.1/parameters.json",
+          "guide": "ADC/8.1/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/ADC/ui/8.1/ui.cjs",
+              "sha256": "f9ace7d8b77b8c90899ddc666811e48880d94c452e9b1065c044da87782529d6"
+            }
+          ],
+          "sourceContext": "PY32F420",
+          "status": "template-reference",
+          "review": "ADC/8.1/review.json"
+        },
+        {
+          "version": "10.0",
+          "parameters": "ADC/10.0/parameters.json",
+          "guide": "ADC/10.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/ADC/ui/10.0/ui.cjs",
+              "sha256": "b024470cf1e28b0183af511bf2f5d96658b72129b2f12a6b82234228e6164ec4"
+            }
+          ],
+          "sourceContext": "PY32F005",
+          "status": "template-reference",
+          "review": "ADC/10.0/review.json"
+        }
+      ]
+    },
+    {
+      "ipType": "BKP",
+      "availableVersions": [
+        "1.0"
+      ],
+      "versions": [
+        {
+          "version": "1.0",
+          "parameters": "BKP/1.0/parameters.json",
+          "guide": "BKP/1.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/BKP/ui/1.0.cjs",
+              "sha256": "7b00c4032e0461ade428d07d37abdff2b672d031b36df1352ed7fd91c15940bc"
+            }
+          ],
+          "status": "template-reference"
+        }
+      ]
+    },
+    {
+      "ipType": "CAN",
+      "availableVersions": [
+        "1.0",
+        "2.0"
+      ],
+      "versions": [
+        {
+          "version": "1.0",
+          "parameters": "CAN/1.0/parameters.json",
+          "guide": "CAN/1.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/CAN/ui/1.0.cjs",
+              "sha256": "77f42d02d4364237f3894b87a8575688f63dc340d0f9d448a2673a2c9386cb90"
+            }
+          ],
+          "status": "published-reference"
+        }
+      ]
+    },
+    {
+      "ipType": "CANFD",
+      "availableVersions": [
+        "1.0",
+        "2.0"
+      ],
+      "versions": [
+        {
+          "version": "1.0",
+          "parameters": "CANFD/1.0/parameters.json",
+          "guide": "CANFD/1.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/CANFD/ui/1.0.cjs",
+              "sha256": "c18e4ab77b9a93c1ef4fae5513e26f357736a5f1852240c50071bd97053a063c"
+            }
+          ],
+          "status": "template-reference",
+          "review": "CANFD/1.0/review.json"
+        }
+      ]
+    },
+    {
+      "ipType": "COMP",
+      "availableVersions": [
+        "1.0",
+        "5.0",
+        "6.0"
+      ],
+      "versions": [
+        {
+          "version": "1.0",
+          "parameters": "COMP/1.0/parameters.json",
+          "guide": "COMP/1.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/COMP/ui/1.0.cjs",
+              "sha256": "4d5a68b188ade2a18f1044c35699606bb0c63591509a26bb887f693ed2d8bcd3"
+            }
+          ],
+          "status": "published-reference"
+        },
+        {
+          "version": "5.0",
+          "parameters": "COMP/5.0/parameters.json",
+          "guide": "COMP/5.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/COMP/ui/5.0.cjs",
+              "sha256": "b659e8550906144cdfe4664bde2dd2ecc3ea451c2d71ab7bfe8bfdb14824c418"
+            }
+          ],
+          "status": "template-reference",
+          "review": "COMP/5.0/review.json"
+        },
+        {
+          "version": "6.0",
+          "parameters": "COMP/6.0/parameters.json",
+          "guide": "COMP/6.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/COMP/ui/6.0.cjs",
+              "sha256": "e46f89e687ada1ca14e27948e13d1373f2bb72e5339d136f0579092e651bceee"
+            }
+          ],
+          "status": "template-reference",
+          "review": "COMP/6.0/review.json"
+        }
+      ]
+    },
+    {
+      "ipType": "CORDIC",
+      "availableVersions": [
+        "1.0",
+        "2.0"
+      ],
+      "versions": [
+        {
+          "version": "1.0",
+          "parameters": "CORDIC/1.0/parameters.json",
+          "guide": "CORDIC/1.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/CORDIC/ui/1.0.cjs",
+              "sha256": "da2e7859b59e71a346f631092c6ab9a8a9b4c6af9a545e84cf18fe7d674317d9"
+            }
+          ],
+          "sourceContext": "PY32M031",
+          "status": "template-reference"
+        },
+        {
+          "version": "2.0",
+          "parameters": "CORDIC/2.0/parameters.json",
+          "guide": "CORDIC/2.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/CORDIC/ui/2.0.cjs",
+              "sha256": "cecfd1c5ce9c9c0ed02bd904648f7c13f9881c6c1e91a8e802941de7d0bd8215"
+            }
+          ],
+          "status": "template-reference"
+        }
+      ]
+    },
+    {
+      "ipType": "CRC",
+      "availableVersions": [
+        "1.0",
+        "2.0"
+      ],
+      "versions": [
+        {
+          "version": "1.0",
+          "parameters": "CRC/1.0/parameters.json",
+          "guide": "CRC/1.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/CRC/ui/1.0.cjs",
+              "sha256": "54fb99576d1c26f40ff89cab0ded0bb1cde8a233bea745857bf42982ae97bcc1"
+            }
+          ],
+          "status": "published-reference"
+        },
+        {
+          "version": "2.0",
+          "parameters": "CRC/2.0/parameters.json",
+          "guide": "CRC/2.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/CRC/ui/2.0.cjs",
+              "sha256": "aa2b458bc9481fc7a29ba8b3ceced6fa22ee4a550cd5b41315610e0a64841a20"
+            }
+          ],
+          "status": "template-reference",
+          "review": "CRC/2.0/review.json"
+        }
+      ]
+    },
+    {
+      "ipType": "CTC",
+      "availableVersions": [
+        "1.0"
+      ],
+      "versions": [
+        {
+          "version": "1.0",
+          "parameters": "CTC/1.0/parameters.json",
+          "guide": "CTC/1.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/CTC/ui/1.0.cjs",
+              "sha256": "8d251e627807f1761e7eedec6c9319cb7400916e60c2da93cc856508fb63c48f"
+            }
+          ],
+          "status": "published-reference"
+        }
+      ]
+    },
+    {
+      "ipType": "DAC",
+      "availableVersions": [
+        "1.0",
+        "2.0",
+        "3.0",
+        "4.0",
+        "5.0",
+        "6.0"
+      ],
+      "versions": [
+        {
+          "version": "1.0",
+          "parameters": "DAC/1.0/parameters.json",
+          "guide": "DAC/1.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/DAC/ui/1.0.cjs",
+              "sha256": "8889924b6e327ebeaff84820ff71a112a2168c42de9228bac641ba132a942526"
+            }
+          ],
+          "status": "published-reference"
+        },
+        {
+          "version": "2.0",
+          "parameters": "DAC/2.0/parameters.json",
+          "guide": "DAC/2.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/DAC/ui/2.0.cjs",
+              "sha256": "267e3bab8af43b9f02a1ae00a7e68a9391f0e3cfaf6127845883cd4a5b7ce8f0"
+            }
+          ],
+          "status": "template-reference"
+        },
+        {
+          "version": "5.0",
+          "parameters": "DAC/5.0/parameters.json",
+          "guide": "DAC/5.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/DAC/ui/5.0.cjs",
+              "sha256": "710b48b0fd9a910b117288bd425d48ddd8212d29b02bd5e86f37574cf9bef0ba"
+            }
+          ],
+          "status": "template-reference",
+          "review": "DAC/5.0/review.json"
+        }
+      ]
+    },
+    {
+      "ipType": "DAI",
+      "availableVersions": [
+        "1.0"
+      ],
+      "versions": [
+        {
+          "version": "1.0",
+          "parameters": "DAI/1.0/parameters.json",
+          "guide": "DAI/1.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/DAI/ui/1.0.cjs",
+              "sha256": "edc8eeea43fcaa1ea6993ed763550f220c2b78043ba3c3becb2d372be9723777"
+            }
+          ],
+          "status": "template-reference"
+        }
+      ]
+    },
+    {
+      "ipType": "DAO",
+      "availableVersions": [
+        "1.0"
+      ],
+      "versions": [
+        {
+          "version": "1.0",
+          "parameters": "DAO/1.0/parameters.json",
+          "guide": "DAO/1.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/DAO/ui/1.0.cjs",
+              "sha256": "bfc08c58f0c173a587b418d27b86dea083aee24f589ad4f3ee1c30c2efd8a5a3"
+            }
+          ],
+          "status": "template-reference",
+          "review": "DAO/1.0/review.json"
+        }
+      ]
+    },
+    {
+      "ipType": "DC",
+      "availableVersions": [
+        "1.0"
+      ],
+      "versions": [
+        {
+          "version": "1.0",
+          "parameters": "DC/1.0/parameters.json",
+          "guide": "DC/1.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/DC/ui/1.0.cjs",
+              "sha256": "c276ca7009162e9a05b4f55e6b0697220ef6378f18fcd4f676b7886ee77be378"
+            }
+          ],
+          "status": "template-reference",
+          "review": "DC/1.0/review.json"
+        }
+      ]
+    },
+    {
+      "ipType": "DCMI",
+      "availableVersions": [
+        "1.0"
+      ],
+      "versions": [
+        {
+          "version": "1.0",
+          "parameters": "DCMI/1.0/parameters.json",
+          "guide": "DCMI/1.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/DCMI/ui/1.0.cjs",
+              "sha256": "1caabedd8e2cdcff362c4fbbb10ca68be03453bdba32cdd17aeb54a5811db472"
+            }
+          ],
+          "status": "template-reference"
+        }
+      ]
+    },
+    {
+      "ipType": "DIV",
+      "availableVersions": [
+        "1.0"
+      ],
+      "versions": [
+        {
+          "version": "1.0",
+          "parameters": "DIV/1.0/parameters.json",
+          "guide": "DIV/1.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/DIV/ui/1.0.cjs",
+              "sha256": "54fb99576d1c26f40ff89cab0ded0bb1cde8a233bea745857bf42982ae97bcc1"
+            }
+          ],
+          "status": "published-reference"
+        }
+      ]
+    },
+    {
+      "ipType": "DSI",
+      "availableVersions": [
+        "1.0"
+      ],
+      "versions": [
+        {
+          "version": "1.0",
+          "parameters": "DSI/1.0/parameters.json",
+          "guide": "DSI/1.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/DSI/ui/1.0.cjs",
+              "sha256": "883306e52e4460b7b3d44430615c1538f406c026b8bc54b1264e6395cd5c3175"
+            }
+          ],
+          "status": "template-reference"
+        }
+      ]
+    },
+    {
+      "ipType": "EPWM",
+      "availableVersions": [
+        "1.0",
+        "2.0",
+        "3.0"
+      ],
+      "versions": [
+        {
+          "version": "1.0",
+          "parameters": "EPWM/1.0/parameters.json",
+          "guide": "EPWM/1.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/EPWM/ui/1.0.cjs",
+              "sha256": "656b272b3fd890c5c35eb9c1b5e57559b7226581bd640412cee5f0047a21a7d9"
+            }
+          ],
+          "status": "template-reference"
+        },
+        {
+          "version": "2.0",
+          "parameters": "EPWM/2.0/parameters.json",
+          "guide": "EPWM/2.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/EPWM/ui/2.0.cjs",
+              "sha256": "ec8e7b3a5ce7c6a020b83d2a6d7aaec138e09cce0fa0f599c83c2c8a20cbc0e4"
+            }
+          ],
+          "status": "template-reference",
+          "review": "EPWM/2.0/review.json"
+        },
+        {
+          "version": "3.0",
+          "parameters": "EPWM/3.0/parameters.json",
+          "guide": "EPWM/3.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/EPWM/ui/3.0.cjs",
+              "sha256": "78c4b9b45132b6e8275e387ad6bdbb20bbc40a75be3d6f9d3655474148831102"
+            }
+          ],
+          "status": "template-reference",
+          "review": "EPWM/3.0/review.json"
+        }
+      ]
+    },
+    {
+      "ipType": "ESMC",
+      "availableVersions": [
+        "1.0",
+        "2.0"
+      ],
+      "versions": [
+        {
+          "version": "1.0",
+          "parameters": "ESMC/1.0/parameters.json",
+          "guide": "ESMC/1.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/ESMC/ui/1.0.cjs",
+              "sha256": "c72d4bc03c8e1ef40650f0a5670cc34cc4c818690602721ce2edfe36284923c6"
+            }
+          ],
+          "status": "template-reference"
+        },
+        {
+          "version": "2.0",
+          "parameters": "ESMC/2.0/parameters.json",
+          "guide": "ESMC/2.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/ESMC/ui/2.0.cjs",
+              "sha256": "d6443af4ca822c464aad98d78c6ffb3b3f50f9bdedec6596327cbc567ff8a1ae"
+            }
+          ],
+          "status": "template-reference"
+        }
+      ]
+    },
+    {
+      "ipType": "ETH",
+      "availableVersions": [
+        "1.0"
+      ],
+      "versions": [
+        {
+          "version": "1.0",
+          "parameters": "ETH/1.0/parameters.json",
+          "guide": "ETH/1.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/ETH/ui/1.0.cjs",
+              "sha256": "830a9d72dd047da454e8feb372fb68e5d3de2bc0063bdf5138862b26d56b4bb5"
+            }
+          ],
+          "status": "template-reference",
+          "review": "ETH/1.0/review.json"
+        }
+      ]
+    },
+    {
+      "ipType": "FDCAN",
+      "availableVersions": [
+        "1.0"
+      ],
+      "versions": [
+        {
+          "version": "1.0",
+          "parameters": "FDCAN/1.0/parameters.json",
+          "guide": "FDCAN/1.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/FDCAN/ui/1.0.cjs",
+              "sha256": "7a80c9b5fd84eebffb137f867d35769a65370777a58fe960205e6610fba83b53"
+            }
+          ],
+          "status": "template-reference",
+          "review": "FDCAN/1.0/review.json"
+        }
+      ]
+    },
+    {
+      "ipType": "FSMC",
+      "availableVersions": [
+        "1.0",
+        "2.0"
+      ],
+      "versions": [
+        {
+          "version": "1.0",
+          "parameters": "FSMC/1.0/parameters.json",
+          "guide": "FSMC/1.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/FSMC/ui/1.0.cjs",
+              "sha256": "473855781ae7ca3e5d2f85115da5108719ae3dd8d33467341683f5a91077307e"
+            }
+          ],
+          "status": "template-reference",
+          "review": "FSMC/1.0/review.json"
+        }
+      ]
+    },
+    {
+      "ipType": "HDIV",
+      "availableVersions": [
+        "1.0"
+      ],
+      "versions": [
+        {
+          "version": "1.0",
+          "parameters": "HDIV/1.0/parameters.json",
+          "guide": "HDIV/1.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/HDIV/ui/1.0.cjs",
+              "sha256": "54fb99576d1c26f40ff89cab0ded0bb1cde8a233bea745857bf42982ae97bcc1"
+            }
+          ],
+          "status": "template-reference"
+        }
+      ]
+    },
+    {
+      "ipType": "I2C",
+      "availableVersions": [
+        "1.0",
+        "2.0",
+        "3.0",
+        "4.0",
+        "5.0"
+      ],
+      "versions": [
+        {
+          "version": "1.0",
+          "parameters": "I2C/1.0/parameters.json",
+          "guide": "I2C/1.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/I2C/ui/1.0.cjs",
+              "sha256": "4f8cafa9419bf1302c430aa5650882bf421602286c89d8812ee85f61cecdb6c8"
+            }
+          ],
+          "status": "published-reference"
+        },
+        {
+          "version": "2.0",
+          "parameters": "I2C/2.0/parameters.json",
+          "guide": "I2C/2.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/I2C/ui/2.0.cjs",
+              "sha256": "7d68e52e7e6026f95fa6cd95450349cd4abb23273cb9df9d2dfdb49e99883448"
+            }
+          ],
+          "status": "template-reference",
+          "review": "I2C/2.0/review.json"
+        },
+        {
+          "version": "4.0",
+          "parameters": "I2C/4.0/parameters.json",
+          "guide": "I2C/4.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/I2C/ui/4.0.cjs",
+              "sha256": "a49bcdd57539b126eb53248442cd913fb6a4568fabc092c1d0b7879d518810bb"
+            }
+          ],
+          "status": "template-reference",
+          "review": "I2C/4.0/review.json"
+        }
+      ]
+    },
+    {
+      "ipType": "I2S",
+      "availableVersions": [
+        "1.0"
+      ],
+      "versions": [
+        {
+          "version": "1.0",
+          "parameters": "I2S/1.0/parameters.json",
+          "guide": "I2S/1.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/I2S/ui/1.0.cjs",
+              "sha256": "b955cc519b44be492e292e0b5fb9074a57939523b0ffcbd2d55fdff6852896f9"
+            }
+          ],
+          "status": "published-reference"
+        }
+      ]
+    },
+    {
+      "ipType": "I3C",
+      "availableVersions": [
+        "1.0"
+      ],
+      "versions": [
+        {
+          "version": "1.0",
+          "parameters": "I3C/1.0/parameters.json",
+          "guide": "I3C/1.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/I3C/ui/1.0.cjs",
+              "sha256": "4aa7eb46f2c8f3c3cad0c173f2974e4e0d5c13ffa630e42f1141e7f6ec3568d8"
+            }
+          ],
+          "status": "template-reference"
+        }
+      ]
+    },
+    {
+      "ipType": "IWDG",
+      "availableVersions": [
+        "1.0"
+      ],
+      "versions": [
+        {
+          "version": "1.0",
+          "parameters": "IWDG/1.0/parameters.json",
+          "guide": "IWDG/1.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/IWDG/ui/1.0.cjs",
+              "sha256": "4a29e182db15171ca077c653d82e4d615f778a0b7db7602022fa6daaaf0e5432"
+            }
+          ],
+          "status": "published-reference"
+        }
+      ]
+    },
+    {
+      "ipType": "JPEG",
+      "availableVersions": [
+        "1.0"
+      ],
+      "versions": [
+        {
+          "version": "1.0",
+          "parameters": "JPEG/1.0/parameters.json",
+          "guide": "JPEG/1.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/JPEG/ui/1.0.cjs",
+              "sha256": "6c3bce7debb88d1cac3011be94b30ef0a815756a73270fcd33f30d0ef47db23b"
+            }
+          ],
+          "status": "template-reference"
+        }
+      ]
+    },
+    {
+      "ipType": "LCD",
+      "availableVersions": [
+        "1.0",
+        "2.0"
+      ],
+      "versions": [
+        {
+          "version": "1.0",
+          "parameters": "LCD/1.0/parameters.json",
+          "guide": "LCD/1.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/LCD/ui/1.0.cjs",
+              "sha256": "21fa2ac154e3dcd0b187329cfd09ca00aa0252d6441c56d3c468592af1eef91c"
+            }
+          ],
+          "status": "published-reference"
+        },
+        {
+          "version": "2.0",
+          "parameters": "LCD/2.0/parameters.json",
+          "guide": "LCD/2.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/LCD/ui/2.0.cjs",
+              "sha256": "17af28328d10f5231c34de91cf58e41571be1a4fc8188933c83f9033da69ddc3"
+            }
+          ],
+          "status": "template-reference"
+        }
+      ]
+    },
+    {
+      "ipType": "LCDC",
+      "availableVersions": [
+        "1.0"
+      ],
+      "versions": [
+        {
+          "version": "1.0",
+          "parameters": "LCDC/1.0/parameters.json",
+          "guide": "LCDC/1.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/LCDC/ui/1.0.cjs",
+              "sha256": "93f686878b1d8c09e50163cf5dd9fcfb50436e855257cd47545ed9ed15771dd1"
+            }
+          ],
+          "status": "template-reference"
+        }
+      ]
+    },
+    {
+      "ipType": "LED",
+      "availableVersions": [
+        "1.0"
+      ],
+      "versions": [
+        {
+          "version": "1.0",
+          "parameters": "LED/1.0/parameters.json",
+          "guide": "LED/1.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/LED/ui/1.0.cjs",
+              "sha256": "59966aea8fce864b74303bcdb296b31c22abd66eb3c6d5d6789db11f279b135b"
+            }
+          ],
+          "status": "template-reference"
+        }
+      ]
+    },
+    {
+      "ipType": "LPTIM",
+      "availableVersions": [
+        "1.0",
+        "2.0",
+        "3.0",
+        "4.0",
+        "5.0"
+      ],
+      "versions": [
+        {
+          "version": "1.0",
+          "parameters": "LPTIM/1.0/parameters.json",
+          "guide": "LPTIM/1.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/LPTIM/ui/1.0.cjs",
+              "sha256": "afa73282edc1cbc61a356d4e84ba784e76d14ac5e3c11305d58c0ea5f44fd52b"
+            }
+          ],
+          "status": "published-reference"
+        },
+        {
+          "version": "2.0",
+          "parameters": "LPTIM/2.0/parameters.json",
+          "guide": "LPTIM/2.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/LPTIM/ui/2.0.cjs",
+              "sha256": "e1bfc2ca1e220985b71e7ea12ae121624265cce25d8def43313ed1cb2e05720a"
+            }
+          ],
+          "status": "template-reference",
+          "review": "LPTIM/2.0/review.json"
+        },
+        {
+          "version": "4.0",
+          "parameters": "LPTIM/4.0/parameters.json",
+          "guide": "LPTIM/4.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/LPTIM/ui/4.0.cjs",
+              "sha256": "0cd867fed0e71eeb02ec772092f43742dd25d0234ac9a08747e2fcd71385680f"
+            }
+          ],
+          "status": "template-reference",
+          "review": "LPTIM/4.0/review.json"
+        }
+      ]
+    },
+    {
+      "ipType": "LPUART",
+      "availableVersions": [
+        "1.0",
+        "2.0",
+        "3.0"
+      ],
+      "versions": [
+        {
+          "version": "1.0",
+          "parameters": "LPUART/1.0/parameters.json",
+          "guide": "LPUART/1.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/LPUART/ui/1.0.cjs",
+              "sha256": "e7dcdfbddaab89c0a0476d4e16f368c93fc592e47477ddc7c6cc759a8563a3de"
+            }
+          ],
+          "status": "template-reference",
+          "review": "LPUART/1.0/review.json"
+        },
+        {
+          "version": "2.0",
+          "parameters": "LPUART/2.0/parameters.json",
+          "guide": "LPUART/2.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/LPUART/ui/2.0.cjs",
+              "sha256": "8704d6182954b00165b889db99ec88ed27dd6ab75db57c992b8cd486ff5ba447"
+            }
+          ],
+          "status": "template-reference",
+          "review": "LPUART/2.0/review.json"
+        }
+      ]
+    },
+    {
+      "ipType": "LVDS",
+      "availableVersions": [
+        "1.0"
+      ],
+      "versions": [
+        {
+          "version": "1.0",
+          "parameters": "LVDS/1.0/parameters.json",
+          "guide": "LVDS/1.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/LVDS/ui/1.0.cjs",
+              "sha256": "03ffd403bcef86e08569df90b0c34bad0a0de030b583ae1cbea5e3ba4226d19b"
+            }
+          ],
+          "status": "template-reference"
+        }
+      ]
+    },
+    {
+      "ipType": "OPA",
+      "availableVersions": [
+        "1.0",
+        "2.0",
+        "3.0",
+        "4.0",
+        "5.0",
+        "6.0",
+        "7.0",
+        "8.0",
+        "9.0",
+        "10.0"
+      ],
+      "versions": [
+        {
+          "version": "1.0",
+          "parameters": "OPA/1.0/parameters.json",
+          "guide": "OPA/1.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/OPA/ui/1.0.cjs",
+              "sha256": "2b9e4048737e2b846fec60354361471ef4ee414f9b391b0e0b951c606fd730ea"
+            }
+          ],
+          "status": "published-reference"
+        },
+        {
+          "version": "2.0",
+          "parameters": "OPA/2.0/parameters.json",
+          "guide": "OPA/2.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/OPA/ui/2.0.cjs",
+              "sha256": "fda9b97628f6a6f555810fb9a406cec1ac23efa4511d2c3ffc9ec8509990ae56"
+            }
+          ],
+          "status": "template-reference"
+        },
+        {
+          "version": "3.0",
+          "parameters": "OPA/3.0/parameters.json",
+          "guide": "OPA/3.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/OPA/ui/3.0.cjs",
+              "sha256": "9bd2db8c0ddf27e9a6014317083c55fb8900923a5b48cdc3d85acf2ab4fbf2f6"
+            }
+          ],
+          "status": "template-reference"
+        }
+      ]
+    },
+    {
+      "ipType": "OPIPSRAM",
+      "availableVersions": [
+        "1.0"
+      ],
+      "versions": [
+        {
+          "version": "1.0",
+          "parameters": "OPIPSRAM/1.0/parameters.json",
+          "guide": "OPIPSRAM/1.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/OPIPSRAM/ui/1.0.cjs",
+              "sha256": "d15dfaaed2c04bd02d8319ced246fba55bf4f827c48435893347b304d8a8df41"
+            }
+          ],
+          "status": "template-reference"
+        }
+      ]
+    },
+    {
+      "ipType": "OSPI",
+      "availableVersions": [
+        "1.0"
+      ],
+      "versions": [
+        {
+          "version": "1.0",
+          "parameters": "OSPI/1.0/parameters.json",
+          "guide": "OSPI/1.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/OSPI/ui/1.0.cjs",
+              "sha256": "d0a0a0a0176cebd4c040cb84aa45405803c79459b5171decc3aa1b3f73c2f7ab"
+            }
+          ],
+          "status": "template-reference",
+          "review": "OSPI/1.0/review.json"
+        }
+      ]
+    },
+    {
+      "ipType": "OTFDEC",
+      "availableVersions": [
+        "1.0"
+      ],
+      "versions": [
+        {
+          "version": "1.0",
+          "parameters": "OTFDEC/1.0/parameters.json",
+          "guide": "OTFDEC/1.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/OTFDEC/ui/1.0.cjs",
+              "sha256": "d47200f70aa29944e843b9bbb788031607a220c42f858d9deda5767a2f5be4e6"
+            }
+          ],
+          "status": "template-reference"
+        }
+      ]
+    },
+    {
+      "ipType": "PVD",
+      "availableVersions": [
+        "1.0",
+        "2.0",
+        "3.0",
+        "4.0"
+      ],
+      "versions": [
+        {
+          "version": "1.0",
+          "parameters": "PVD/1.0/parameters.json",
+          "guide": "PVD/1.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/PVD/ui/1.0.cjs",
+              "sha256": "6bb9b874939d8adafd7dae4d2c85925e14a0276b0d63b32dcc3ea0d012130736"
+            }
+          ],
+          "status": "published-reference"
+        },
+        {
+          "version": "2.0",
+          "parameters": "PVD/2.0/parameters.json",
+          "guide": "PVD/2.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/PVD/ui/2.0.cjs",
+              "sha256": "6823b76dc2670cef2befe31c83e148c0ca14b1accc4aaf66f927af639f4cd9ea"
+            }
+          ],
+          "status": "template-reference"
+        },
+        {
+          "version": "4.0",
+          "parameters": "PVD/4.0/parameters.json",
+          "guide": "PVD/4.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/PVD/ui/4.0.cjs",
+              "sha256": "3db304876227d7020d55786751eea13e41af2b290858a9ba5feb9b40330448b4"
+            }
+          ],
+          "status": "template-reference"
+        }
+      ]
+    },
+    {
+      "ipType": "PWM",
+      "availableVersions": [
+        "1.0",
+        "2.0",
+        "3.0",
+        "4.0"
+      ],
+      "versions": [
+        {
+          "version": "1.0",
+          "parameters": "PWM/1.0/parameters.json",
+          "guide": "PWM/1.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/PWM/ui/1.0/ui.cjs",
+              "sha256": "513c926576a7c1dc21aebc9912e027b56ad02564d3ae9b1f0e45ffa4bcb7a35f"
+            }
+          ],
+          "status": "template-reference",
+          "review": "PWM/1.0/review.json"
+        },
+        {
+          "version": "3.0",
+          "parameters": "PWM/3.0/parameters.json",
+          "guide": "PWM/3.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/PWM/ui/3.0/ui.cjs",
+              "sha256": "43e14dbc1ce4c503f8cb9f343856660ee7edacb8b51126367be82ef86e6a444f"
+            }
+          ],
+          "status": "template-reference",
+          "review": "PWM/3.0/review.json"
+        },
+        {
+          "version": "4.0",
+          "parameters": "PWM/4.0/parameters.json",
+          "guide": "PWM/4.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/PWM/ui/4.0/ui.cjs",
+              "sha256": "02485f95b2aeb726508bd8b8e3071d58072e9dcf5afc107b7e1cb6a7f1d3ee52"
+            }
+          ],
+          "status": "template-reference",
+          "review": "PWM/4.0/review.json"
+        }
+      ]
+    },
+    {
+      "ipType": "PWR",
+      "availableVersions": [
+        "1.0",
+        "2.0",
+        "3.0",
+        "4.0"
+      ],
+      "versions": [
+        {
+          "version": "1.0",
+          "parameters": "PWR/1.0/parameters.json",
+          "guide": "PWR/1.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/PWR/ui/1.0.cjs",
+              "sha256": "dc8e86af3d55569bad9da2d120c3e8e10b9af8864328156a6d110b022cb709da"
+            }
+          ],
+          "status": "template-reference"
+        },
+        {
+          "version": "3.0",
+          "parameters": "PWR/3.0/parameters.json",
+          "guide": "PWR/3.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/PWR/ui/3.0.cjs",
+              "sha256": "ccc8470b0d97cb7c5678e982bafa8112841eace2b8c7982797ce877ac29a20c3"
+            }
+          ],
+          "status": "template-reference"
+        },
+        {
+          "version": "4.0",
+          "parameters": "PWR/4.0/parameters.json",
+          "guide": "PWR/4.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/PWR/ui/4.0.cjs",
+              "sha256": "45987e0fe9546494cca2e49c3835c1859abd226faeb0b3e036c3e0c14839e2b1"
+            }
+          ],
+          "status": "template-reference"
+        }
+      ]
+    },
+    {
+      "ipType": "RNG",
+      "availableVersions": [
+        "1.0"
+      ],
+      "versions": [
+        {
+          "version": "1.0",
+          "parameters": "RNG/1.0/parameters.json",
+          "guide": "RNG/1.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/RNG/ui/1.0.cjs",
+              "sha256": "941805a25b2a4cbf674d19a239de84ab4f28149186662b342e030e824f17c31b"
+            }
+          ],
+          "status": "template-reference"
+        }
+      ]
+    },
+    {
+      "ipType": "RTC",
+      "availableVersions": [
+        "1.0",
+        "3.0",
+        "5.0",
+        "6.0",
+        "7.0"
+      ],
+      "versions": [
+        {
+          "version": "1.0",
+          "parameters": "RTC/1.0/parameters.json",
+          "guide": "RTC/1.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/RTC/ui/1.0.cjs",
+              "sha256": "55cb5a7ce100d958397aa4ff7d7811409028996dd8226932ae2b53aa3464149c"
+            }
+          ],
+          "status": "published-reference"
+        },
+        {
+          "version": "6.0",
+          "parameters": "RTC/6.0/parameters.json",
+          "guide": "RTC/6.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/RTC/ui/6.0.cjs",
+              "sha256": "b8a0e80cb7f6260fa2722cadb235313a6ce54b76065d2b962fff0a92c013f19b"
+            }
+          ],
+          "status": "template-reference",
+          "review": "RTC/6.0/review.json"
+        },
+        {
+          "version": "7.0",
+          "parameters": "RTC/7.0/parameters.json",
+          "guide": "RTC/7.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/RTC/ui/7.0.cjs",
+              "sha256": "a2f67109a05a8566f8bbcdd31ee39b9cede08781e46c4bc331e168f20c59e41a"
+            }
+          ],
+          "status": "template-reference",
+          "review": "RTC/7.0/review.json"
+        }
+      ]
+    },
+    {
+      "ipType": "SDIO",
+      "availableVersions": [
+        "1.0"
+      ],
+      "versions": [
+        {
+          "version": "1.0",
+          "parameters": "SDIO/1.0/parameters.json",
+          "guide": "SDIO/1.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/SDIO/ui/1.0.cjs",
+              "sha256": "88cffd4fb0804bf38383ea9d370f5050f37e6df2c12769fdb68e992705f22c89"
+            }
+          ],
+          "status": "template-reference"
+        }
+      ]
+    },
+    {
+      "ipType": "SDMMC",
+      "availableVersions": [
+        "1.0"
+      ],
+      "versions": [
+        {
+          "version": "1.0",
+          "parameters": "SDMMC/1.0/parameters.json",
+          "guide": "SDMMC/1.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/SDMMC/ui/1.0.cjs",
+              "sha256": "0685428b25694c8470c75cb1d4a6b0ce18923f3e65543e9649d7bf5053ecfc02"
+            }
+          ],
+          "status": "template-reference"
+        }
+      ]
+    },
+    {
+      "ipType": "SE",
+      "availableVersions": [
+        "1.0"
+      ],
+      "versions": [
+        {
+          "version": "1.0",
+          "parameters": "SE/1.0/parameters.json",
+          "guide": "SE/1.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/SE/ui/1.0.cjs",
+              "sha256": "d5501eb1665700415357f089d55f08d219f9756ca0b491568957980edbf0be09"
+            }
+          ],
+          "status": "template-reference"
+        }
+      ]
+    },
+    {
+      "ipType": "SPI",
+      "availableVersions": [
+        "1.0",
+        "2.0",
+        "3.0"
+      ],
+      "versions": [
+        {
+          "version": "1.0",
+          "parameters": "SPI/1.0/parameters.json",
+          "guide": "SPI/1.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/SPI/ui/1.0.cjs",
+              "sha256": "e70df47fc017bbd59f2f08d141cd1480b9c189616ba474060155ae729a729121"
+            }
+          ],
+          "status": "published-reference"
+        },
+        {
+          "version": "2.0",
+          "parameters": "SPI/2.0/parameters.json",
+          "guide": "SPI/2.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/SPI/ui/2.0.cjs",
+              "sha256": "8a5e2bf156be938002e052ba70542ec7d12de2d4c1cb6a68e25b639e51ee3aba"
+            }
+          ],
+          "status": "template-reference",
+          "review": "SPI/2.0/review.json"
+        },
+        {
+          "version": "3.0",
+          "parameters": "SPI/3.0/parameters.json",
+          "guide": "SPI/3.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/SPI/ui/3.0.cjs",
+              "sha256": "5f80adad7ae7c9a0fa3e598315a559bebd0e57d64910b96daa4b3d7c0d127b31"
+            }
+          ],
+          "status": "template-reference",
+          "review": "SPI/3.0/review.json"
+        }
+      ]
+    },
+    {
+      "ipType": "TIM",
+      "availableVersions": [
+        "1.0",
+        "1.1",
+        "2.0",
+        "3.0",
+        "4.0",
+        "F005",
+        "F032",
+        "F415",
+        "F420"
+      ],
+      "versions": [
+        {
+          "version": "1.0",
+          "parameters": "TIM/1.0/parameters.json",
+          "guide": "TIM/1.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/TIM/ui/1.0/advanced_tim1_8.cjs",
+              "sha256": "0247d0b776c3fa5e3af0f7cba8795401adfe0de191c1fd54da6d5f57fb0b06e3"
+            },
+            {
+              "path": "v3/ips/TIM/ui/1.0/basic_tim6_7.cjs",
+              "sha256": "ed3f6957131899f5decf5415d7e5480344727f879c213982e38820bd7e814f8c"
+            },
+            {
+              "path": "v3/ips/TIM/ui/1.0/general_tim14.cjs",
+              "sha256": "41e9224f33066637007eba9494b4d099bbd381397e5abbad99342823d0a82468"
+            },
+            {
+              "path": "v3/ips/TIM/ui/1.0/general_tim15.cjs",
+              "sha256": "d1880e65cac45494ab4b6b842d9b266481ad9e256ebc8cd0e234401cb50232af"
+            },
+            {
+              "path": "v3/ips/TIM/ui/1.0/general_tim16_17.cjs",
+              "sha256": "10b4bbaed94b8029c90e7e3fbba8d6d14227b99f6ee13a95cf7032a9ad50d596"
+            },
+            {
+              "path": "v3/ips/TIM/ui/1.0/general_tim2_3.cjs",
+              "sha256": "2ec8aaa781431c02bb0626dfbd2a287a5ecb0d25eca5b54050ff98d8806b0ff9"
+            }
+          ],
+          "sourceContext": "PY32F072E",
+          "status": "published-reference"
+        },
+        {
+          "version": "F032",
+          "parameters": "TIM/F032/parameters.json",
+          "guide": "TIM/F032/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/TIM/ui/F032/advanced_tim1_8.cjs",
+              "sha256": "443a5d579a9719fa39af9dd5cb806a42a323e83450af4792eaece7d933aa5568"
+            },
+            {
+              "path": "v3/ips/TIM/ui/F032/general_tim14.cjs",
+              "sha256": "ea3648dc5e61fc8bba05a5335c2031323768923841d7a3e2170621ba5f743ad3"
+            },
+            {
+              "path": "v3/ips/TIM/ui/F032/general_tim15.cjs",
+              "sha256": "ec1c587e1db3a0cf1f051143a71fb24ae9906f18eb30ad52a696af44481976dd"
+            },
+            {
+              "path": "v3/ips/TIM/ui/F032/general_tim16_17.cjs",
+              "sha256": "a448143e82308917c9cf44724ba166c5019a7205c24e49774cf43da9bfef1b04"
+            },
+            {
+              "path": "v3/ips/TIM/ui/F032/general_tim2_3.cjs",
+              "sha256": "b89fd8cdbce4229530a4296f282d82630fd26d904a1ac4fb92cbb9120bdf2cec"
+            }
+          ],
+          "sourceContext": "PY32F032",
+          "status": "template-reference",
+          "review": "TIM/F032/review.json"
+        },
+        {
+          "version": "F415",
+          "parameters": "TIM/F415/parameters.json",
+          "guide": "TIM/F415/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/TIM/ui/F415/advanced_tim1_8.cjs",
+              "sha256": "6de5beb66216fe13fbd3e1c98dd646293b3c28cf5ee459e9eb91a814b8695f4b"
+            },
+            {
+              "path": "v3/ips/TIM/ui/F415/basic_tim6_7.cjs",
+              "sha256": "166a96dd648492eb19ddc09cffaa9d624b37fcaefdcd565dd2ecece3fd531da7"
+            },
+            {
+              "path": "v3/ips/TIM/ui/F415/general_tim2_3.cjs",
+              "sha256": "7c537011604a1acae8914a444531a836b0f3f5b0119acc7826187f31148d293e"
+            }
+          ],
+          "sourceContext": "PY32F415",
+          "status": "template-reference",
+          "review": "TIM/F415/review.json"
+        }
+      ]
+    },
+    {
+      "ipType": "TK",
+      "availableVersions": [
+        "1.0",
+        "2.0"
+      ],
+      "versions": [
+        {
+          "version": "1.0",
+          "parameters": "TK/1.0/parameters.json",
+          "guide": "TK/1.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/TK/ui/1.0.cjs",
+              "sha256": "0b9fe72e523f8158129d030242b92ba7d78d087e525333218b39fa76b1573987"
+            }
+          ],
+          "status": "template-reference",
+          "review": "TK/1.0/review.json"
+        }
+      ]
+    },
+    {
+      "ipType": "UART",
+      "availableVersions": [
+        "1.0"
+      ],
+      "versions": [
+        {
+          "version": "1.0",
+          "parameters": "UART/1.0/parameters.json",
+          "guide": "UART/1.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/UART/ui/1.0.cjs",
+              "sha256": "f6e602bf46a61c5d439a93d8705a9b5001e4a45e08f9da5aec321c56c86e22d1"
+            }
+          ],
+          "status": "template-reference",
+          "review": "UART/1.0/review.json"
+        }
+      ]
+    },
+    {
+      "ipType": "USART",
+      "availableVersions": [
+        "1.0",
+        "1.1",
+        "3.0",
+        "4.0",
+        "5.0"
+      ],
+      "versions": [
+        {
+          "version": "1.0",
+          "status": "published-reference",
+          "templateSha256": "68b582809656b298738a4499079110cc837a933a6f627f5eb00e3fc41b2948f5",
+          "parameters": "USART/1.0/parameters.json",
+          "guide": "USART/1.0/README.md",
+          "publishedExample": {
+            "packageId": "kb-mcu-puya-py32f072e",
+            "packageVersion": "0.1.40",
+            "profile": "1.0"
+          }
+        },
+        {
+          "version": "3.0",
+          "status": "template-reference",
+          "templateSha256": "cb18829956241528704766506a031822812dbfb57259490fa75e5ba7393705b8",
+          "parameters": "USART/3.0/parameters.json",
+          "guide": "USART/3.0/README.md"
+        },
+        {
+          "version": "4.0",
+          "status": "template-reference",
+          "templateSha256": "c719c872de5ebc44494e3c646c81fa7dfbe1b7523e6c767743fd4fadc198c9eb",
+          "parameters": "USART/4.0/parameters.json",
+          "guide": "USART/4.0/README.md"
+        }
+      ]
+    },
+    {
+      "ipType": "USB",
+      "availableVersions": [
+        "1.0"
+      ],
+      "versions": [
+        {
+          "version": "1.0",
+          "parameters": "USB/1.0/parameters.json",
+          "guide": "USB/1.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/USB/ui/1.0.cjs",
+              "sha256": "d4134cc5d5c30eaa0c2f4d5abc29ca0ae547d3ae6d275acbb1daa45c75e1d473"
+            }
+          ],
+          "status": "published-reference"
+        }
+      ]
+    },
+    {
+      "ipType": "USB_OTG_FS",
+      "availableVersions": [
+        "1.0",
+        "2.0",
+        "3.0"
+      ],
+      "versions": [
+        {
+          "version": "1.0",
+          "parameters": "USB_OTG_FS/1.0/parameters.json",
+          "guide": "USB_OTG_FS/1.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/USB_OTG_FS/ui/1.0.cjs",
+              "sha256": "7439fc547d9312b70d8d3291b24222b220f6a31f0aff2a5502406efe47bb2ec6"
+            }
+          ],
+          "status": "template-reference",
+          "review": "USB_OTG_FS/1.0/review.json"
+        },
+        {
+          "version": "2.0",
+          "parameters": "USB_OTG_FS/2.0/parameters.json",
+          "guide": "USB_OTG_FS/2.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/USB_OTG_FS/ui/2.0.cjs",
+              "sha256": "121a1c77a695e0e3c2e24ea08e4735b1a316cf71ec0b4b0991f8744078becb6c"
+            }
+          ],
+          "status": "template-reference",
+          "review": "USB_OTG_FS/2.0/review.json"
+        }
+      ]
+    },
+    {
+      "ipType": "USB_OTG_HS",
+      "availableVersions": [
+        "1.0",
+        "2.0"
+      ],
+      "versions": [
+        {
+          "version": "1.0",
+          "parameters": "USB_OTG_HS/1.0/parameters.json",
+          "guide": "USB_OTG_HS/1.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/USB_OTG_HS/ui/1.0.cjs",
+              "sha256": "f82a956fa500e8093752be5b4144bd577c5bbe1a11e1c0773eb7e4135e7031f2"
+            }
+          ],
+          "status": "template-reference",
+          "review": "USB_OTG_HS/1.0/review.json"
+        }
+      ]
+    },
+    {
+      "ipType": "VREFBUF",
+      "availableVersions": [
+        "1.0"
+      ],
+      "versions": [
+        {
+          "version": "1.0",
+          "parameters": "VREFBUF/1.0/parameters.json",
+          "guide": "VREFBUF/1.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/VREFBUF/ui/1.0.cjs",
+              "sha256": "9fcda0d6e2f4d9b7919b3f0fbbcdb1ed7e8faf114e96c1c14907d650bbf15d9e"
+            }
+          ],
+          "status": "template-reference"
+        }
+      ]
+    },
+    {
+      "ipType": "WWDG",
+      "availableVersions": [
+        "1.0"
+      ],
+      "versions": [
+        {
+          "version": "1.0",
+          "parameters": "WWDG/1.0/parameters.json",
+          "guide": "WWDG/1.0/README.md",
+          "sources": [
+            {
+              "path": "v3/ips/WWDG/ui/1.0.cjs",
+              "sha256": "2f73e2947996955ebb936a100664d5fc50f3ba7a7d265c9e8a3311dbbfc064aa"
+            }
+          ],
+          "status": "published-reference"
+        }
+      ]
+    }
+  ],
+  "excluded": {
+    "system": [
+      "_CLOCK",
+      "_PINS",
+      "_shared",
+      "CORTEX",
+      "GPIO",
+      "DMA",
+      "NVIC",
+      "RCC",
+      "SYS"
+    ],
+    "middleware": [
+      "FATFS",
+      "FILEX",
+      "FreeRTOS",
+      "LVGL",
+      "LWIP",
+      "NETXDUO",
+      "TFLM",
+      "THREADX",
+      "USB_DEVICE",
+      "USB_HOST",
+      "USBX"
+    ],
+    "noProfile": []
+  }
+}

@@ -1,0 +1,197 @@
+{
+  "ipType": "LCDC",
+  "version": "1.0",
+  "sources": [
+    {
+      "path": "v3/ips/LCDC/ui/1.0.cjs",
+      "sha256": "93f686878b1d8c09e50163cf5dd9fcfb50436e855257cd47545ed9ed15771dd1"
+    }
+  ],
+  "gaps": [
+    {
+      "profile": "1.0",
+      "field": "Parameter.LCDC0.BaseCfg0.Mode0",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.LCDC0.BaseCfg0.DataSize0",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.LCDC0.BaseCfg0.CmdSize0",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.LCDC0.WriteCfg0.WriteAddSet0",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.LCDC0.WriteCfg0.WriteDataSt0",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.LCDC0.WriteCfg0.WriteDataHold0",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.LCDC0.ReadCfg0.ReadAddSet0",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.LCDC0.ReadCfg0.ReadDataSt0",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.LCDC0.ReadCfg0.ReadDataHold0",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.LCDC1.BaseCfg1.Mode1",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.LCDC1.BaseCfg1.DataSize1",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.LCDC1.BaseCfg1.CmdSize1",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.LCDC1.WriteCfg1.WriteAddSet1",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.LCDC1.WriteCfg1.WriteDataSt1",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.LCDC1.WriteCfg1.WriteDataHold1",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.LCDC1.ReadCfg1.ReadAddSet1",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.LCDC1.ReadCfg1.ReadDataSt1",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.LCDC1.ReadCfg1.ReadDataHold1",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.LCDC2.BaseCfg2.Mode2",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.LCDC2.BaseCfg2.DataSize2",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.LCDC2.BaseCfg2.CmdSize2",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.LCDC2.WriteCfg2.WriteAddSet2",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.LCDC2.WriteCfg2.WriteDataSt2",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.LCDC2.WriteCfg2.WriteDataHold2",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.LCDC2.ReadCfg2.ReadAddSet2",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.LCDC2.ReadCfg2.ReadDataSt2",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.LCDC2.ReadCfg2.ReadDataHold2",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.LCDC3.BaseCfg3.Mode3",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.LCDC3.BaseCfg3.DataSize3",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.LCDC3.BaseCfg3.CmdSize3",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.LCDC3.WriteCfg3.WriteAddSet3",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.LCDC3.WriteCfg3.WriteDataSt3",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.LCDC3.WriteCfg3.WriteDataHold3",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.LCDC3.ReadCfg3.ReadAddSet3",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.LCDC3.ReadCfg3.ReadDataSt3",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.LCDC3.ReadCfg3.ReadDataHold3",
+      "reason": "dynamic_condition"
+    }
+  ],
+  "differences": {
+    "added": [],
+    "removed": [],
+    "changed": []
+  }
+}

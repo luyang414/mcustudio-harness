@@ -1,0 +1,243 @@
+{
+  "ipType": "ETH",
+  "version": "1.0",
+  "sources": [
+    {
+      "path": "v3/ips/ETH/ui/1.0.cjs",
+      "sha256": "830a9d72dd047da454e8feb372fb68e5d3de2bc0063bdf5138862b26d56b4bb5"
+    }
+  ],
+  "gaps": [
+    {
+      "profile": "1.0",
+      "field": "MODE.ETHMode",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          {
+            "value": "MII",
+            "signals": [
+              "TX_EN",
+              "TXD0",
+              "TXD1",
+              "TXD2",
+              "TXD3",
+              "RXD0",
+              "RXD1",
+              "RXD2",
+              "RXD3",
+              "CRS",
+              "MDC",
+              "MDIO",
+              "RX_DV",
+              "RX_CLK",
+              "TX_CLK",
+              "COL"
+            ]
+          },
+          {
+            "value": "MIIHalfDuplexOnly",
+            "signals": [
+              "TX_EN",
+              "TXD0",
+              "TXD1",
+              "TXD2",
+              "TXD3",
+              "RXD0",
+              "RXD1",
+              "RXD2",
+              "RXD3",
+              "CRS",
+              "MDC",
+              "MDIO",
+              "RX_DV",
+              "REF_CLK",
+              "TX_CLK",
+              "COL"
+            ]
+          },
+          {
+            "value": "MIIFullDuplexOnly",
+            "signals": [
+              "TX_EN",
+              "TXD0",
+              "TXD1",
+              "TXD2",
+              "TXD3",
+              "RXD0",
+              "RXD1",
+              "RXD2",
+              "RXD3",
+              "MDIO",
+              "RX_DV",
+              "RX_CLK",
+              "TX_CLK"
+            ]
+          },
+          {
+            "value": "MII_PTP_Synchro",
+            "signals": [
+              "TX_EN",
+              "TXD0",
+              "TXD1",
+              "TXD2",
+              "TXD3",
+              "RXD0",
+              "RXD1",
+              "RXD2",
+              "RXD3",
+              "CRS",
+              "MDC",
+              "MDIO",
+              "RX_DV",
+              "RX_CLK",
+              "TX_CLK",
+              "COL",
+              "PPS_OUT"
+            ]
+          },
+          {
+            "value": "MIIFullDuplexOnly_PTP_Synchro",
+            "signals": [
+              "TX_EN",
+              "TXD0",
+              "TXD1",
+              "TXD2",
+              "TXD3",
+              "RXD0",
+              "RXD1",
+              "RXD2",
+              "RXD3",
+              "MDC",
+              "MDIO",
+              "RX_DV",
+              "RX_CLK",
+              "TX_CLK",
+              "PPS_OUT"
+            ]
+          },
+          {
+            "value": "MIIHalfDuplexOnly_PTP_Synchro",
+            "signals": [
+              "TX_EN",
+              "TXD0",
+              "TXD1",
+              "TXD2",
+              "TXD3",
+              "RXD0",
+              "RXD1",
+              "RXD2",
+              "RXD3",
+              "CRS",
+              "MDC",
+              "MDIO",
+              "RX_DV",
+              "RX_CLK",
+              "TX_CLK",
+              "COL",
+              "PPS_OUT"
+            ]
+          },
+          {
+            "value": "RMII",
+            "signals": [
+              "TX_EN",
+              "TXD0",
+              "TXD1",
+              "RXD0",
+              "RXD1",
+              "MDC",
+              "MDIO",
+              "CRS_DV",
+              "REF_CLK"
+            ]
+          },
+          {
+            "value": "RMIIHalfDuplexOnly",
+            "signals": [
+              "TX_EN",
+              "TXD0",
+              "TXD1",
+              "RXD0",
+              "RXD1",
+              "MDC",
+              "MDIO",
+              "CRS_DV",
+              "REF_CLK"
+            ]
+          },
+          {
+            "value": "RMII_PTP_Synchro",
+            "signals": [
+              "TX_EN",
+              "TXD0",
+              "TXD1",
+              "RXD0",
+              "RXD1",
+              "MDC",
+              "MDIO",
+              "CRS_DV",
+              "REF_CLK",
+              "PPS_OUT"
+            ]
+          },
+          {
+            "value": "RMIIHalfDuplexOnly_PTP_Synchro",
+            "signals": [
+              "TX_EN",
+              "TXD0",
+              "TXD1",
+              "RXD0",
+              "RXD1",
+              "MDC",
+              "MDIO",
+              "CRS_DV",
+              "REF_CLK",
+              "PPS_OUT"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.General.EthernetMacAddress",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "input"
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "MODE.ActivateRxErrSignal",
+      "reason": "unavailable_dependency",
+      "dependencies": [
+        "ETHMode"
+      ],
+      "shape": {
+        "type": "checkbox",
+        "signals": [
+          "RX_ER"
+        ],
+        "appliesWhen": {
+          "ETHMode": {
+            "notIn": [
+              "Disable",
+              "RMII",
+              "RMII_PTP_Synchro",
+              "RMIIHalfDuplexOnly",
+              "RMIIHalfDuplexOnly_PTP_Synchro"
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "differences": {
+    "added": [],
+    "removed": [],
+    "changed": []
+  }
+}

@@ -1,0 +1,318 @@
+{
+  "ipType": "ESMC",
+  "profiles": {
+    "2.0": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "TransferFormat": {
+              "label": "Transfer Format",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "TRANSFER_FORMAT_SINGLE",
+                  "label": "Transfer on a single line",
+                  "signals": [
+                    "CLK",
+                    "BK1_IO0"
+                  ]
+                },
+                {
+                  "value": "TRANSFER_FORMAT_DUAL",
+                  "label": "Transfer on two lines",
+                  "signals": [
+                    "CLK",
+                    "BK1_IO0",
+                    "BK1_IO1"
+                  ]
+                },
+                {
+                  "value": "TRANSFER_FORMAT_QUAD",
+                  "label": "Transfer on four lines",
+                  "signals": [
+                    "CLK",
+                    "BK1_IO0",
+                    "BK1_IO1",
+                    "BK1_IO2",
+                    "BK1_IO3"
+                  ]
+                },
+                {
+                  "value": "TRANSFER_FORMAT_OCTAL",
+                  "label": "Transfer on eight lines",
+                  "signals": [
+                    "CLK",
+                    "BK1_IO0",
+                    "BK1_IO1",
+                    "BK1_IO2",
+                    "BK1_IO3",
+                    "BK2_IO0",
+                    "BK2_IO1",
+                    "BK2_IO2",
+                    "BK2_IO3"
+                  ]
+                }
+              ],
+              "role": "signal-add",
+              "templateInitial": "disable"
+            },
+            "ESMC_CS0_NCS": {
+              "label": "CS0",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "CS0_NCS"
+              ]
+            },
+            "ESMC_CS1_NCS": {
+              "label": "CS1",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "CS1_NCS"
+              ]
+            },
+            "ESMC_CS2_NCS": {
+              "label": "CS2",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "CS2_NCS"
+              ]
+            },
+            "ESMC_CS3_NCS": {
+              "label": "CS3",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "CS3_NCS"
+              ]
+            },
+            "ESMC_CS4_NCS": {
+              "label": "CS4",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "CS4_NCS"
+              ]
+            },
+            "ESMC_CS5_NCS": {
+              "label": "CS5",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "CS5_NCS"
+              ]
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "parameters": {
+            "ClockPrescaler": {
+              "label": "Clock Prescaler",
+              "type": "integer",
+              "min": 2,
+              "max": 255,
+              "templateInitial": 2
+            },
+            "ClockMode": {
+              "label": "Clock Mode",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "CLOCK_MODE_0",
+                  "label": "Clk low, sample on 1st edge"
+                },
+                {
+                  "value": "CLOCK_MODE_3",
+                  "label": "Clk high, sample on 2nd edge"
+                }
+              ],
+              "templateInitial": "CLOCK_MODE_0"
+            },
+            "DualFlash": {
+              "label": "Dual Flash",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "Disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "Enable",
+                  "label": "Enable"
+                }
+              ],
+              "templateInitial": "Disable"
+            },
+            "ChipSelectHighTime": {
+              "label": "Chip Select High Time",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "1",
+                  "label": "1 clock cycles"
+                },
+                {
+                  "value": "2",
+                  "label": "2 clock cycles"
+                },
+                {
+                  "value": "3",
+                  "label": "3 clock cycles"
+                },
+                {
+                  "value": "4",
+                  "label": "4 clock cycles"
+                },
+                {
+                  "value": "5",
+                  "label": "5 clock cycles"
+                },
+                {
+                  "value": "6",
+                  "label": "6 clock cycles"
+                },
+                {
+                  "value": "7",
+                  "label": "7 clock cycles"
+                },
+                {
+                  "value": "8",
+                  "label": "8 clock cycles"
+                },
+                {
+                  "value": "9",
+                  "label": "9 clock cycles"
+                },
+                {
+                  "value": "10",
+                  "label": "10 clock cycles"
+                },
+                {
+                  "value": "11",
+                  "label": "11 clock cycles"
+                },
+                {
+                  "value": "12",
+                  "label": "12 clock cycles"
+                },
+                {
+                  "value": "13",
+                  "label": "13 clock cycles"
+                },
+                {
+                  "value": "14",
+                  "label": "14 clock cycles"
+                },
+                {
+                  "value": "15",
+                  "label": "15 clock cycles"
+                }
+              ],
+              "templateInitial": "1"
+            },
+            "ChipSelectHoldTime": {
+              "label": "Chip Select Hold Time",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "2",
+                  "label": "2 clock cycles"
+                },
+                {
+                  "value": "3",
+                  "label": "3 clock cycles"
+                },
+                {
+                  "value": "4",
+                  "label": "4 clock cycles"
+                },
+                {
+                  "value": "5",
+                  "label": "5 clock cycles"
+                },
+                {
+                  "value": "6",
+                  "label": "6 clock cycles"
+                },
+                {
+                  "value": "7",
+                  "label": "7 clock cycles"
+                },
+                {
+                  "value": "8",
+                  "label": "8 clock cycles"
+                },
+                {
+                  "value": "9",
+                  "label": "9 clock cycles"
+                },
+                {
+                  "value": "10",
+                  "label": "10 clock cycles"
+                },
+                {
+                  "value": "11",
+                  "label": "11 clock cycles"
+                },
+                {
+                  "value": "12",
+                  "label": "12 clock cycles"
+                },
+                {
+                  "value": "13",
+                  "label": "13 clock cycles"
+                },
+                {
+                  "value": "14",
+                  "label": "14 clock cycles"
+                },
+                {
+                  "value": "15",
+                  "label": "15 clock cycles"
+                },
+                {
+                  "value": "16",
+                  "label": "16 clock cycles"
+                }
+              ],
+              "templateInitial": "2"
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    }
+  }
+}

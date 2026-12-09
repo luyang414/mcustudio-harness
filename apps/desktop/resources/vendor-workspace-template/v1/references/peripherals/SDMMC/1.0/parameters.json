@@ -1,0 +1,102 @@
+{
+  "ipType": "SDMMC",
+  "profiles": {
+    "1.0": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "Mode1": {
+              "label": "Mode 1",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "SD_1_BIT",
+                  "label": "SD 1 bit",
+                  "signals": [
+                    "=SDMMC1_CMD",
+                    "=SDMMC1_CK",
+                    "=SDMMC1_D0"
+                  ]
+                },
+                {
+                  "value": "SD_4_BIT",
+                  "label": "SD 4 bits Wide bus",
+                  "signals": [
+                    "=SDMMC1_CMD",
+                    "=SDMMC1_CK",
+                    "=SDMMC1_D0",
+                    "=SDMMC1_D1",
+                    "=SDMMC1_D2",
+                    "=SDMMC1_D3"
+                  ]
+                }
+              ],
+              "role": "signal-add",
+              "templateInitial": "disable"
+            },
+            "Mode2": {
+              "label": "Mode 2",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "SD_1_BIT",
+                  "label": "SD 1 bit",
+                  "signals": [
+                    "=SDMMC2_CMD",
+                    "=SDMMC2_CK",
+                    "=SDMMC2_D0"
+                  ]
+                },
+                {
+                  "value": "SD_4_BIT",
+                  "label": "SD 4 bits Wide bus",
+                  "signals": [
+                    "=SDMMC2_CMD",
+                    "=SDMMC2_CK",
+                    "=SDMMC2_D0",
+                    "=SDMMC2_D1",
+                    "=SDMMC2_D2",
+                    "=SDMMC2_D3"
+                  ]
+                }
+              ],
+              "role": "signal-add",
+              "templateInitial": "disable"
+            }
+          }
+        },
+        "Parameter": {
+          "parameters": {}
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    }
+  }
+}

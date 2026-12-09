@@ -1,0 +1,56 @@
+{
+  "ipType": "COMP",
+  "version": "6.0",
+  "sources": [
+    {
+      "path": "v3/ips/COMP/ui/6.0.cjs",
+      "sha256": "e46f89e687ada1ca14e27948e13d1373f2bb72e5339d136f0579092e651bceee"
+    }
+  ],
+  "gaps": [
+    {
+      "profile": "6.0",
+      "field": "MODE.InputPlus",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "select",
+        "options": []
+      }
+    },
+    {
+      "profile": "6.0",
+      "field": "MODE.InputMinus",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "select",
+        "options": [],
+        "appliesWhen": {
+          "InputPlus": {
+            "notIn": [
+              "disable"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "profile": "6.0",
+      "field": "MODE.ExternalOutput",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "checkbox",
+        "signals": [
+          "OUT"
+        ]
+      }
+    }
+  ],
+  "differences": {
+    "added": [],
+    "removed": [
+      "Parameter.VrefDivision",
+      "Parameter.VrefSource"
+    ],
+    "changed": []
+  }
+}

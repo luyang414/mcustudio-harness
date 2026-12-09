@@ -1,0 +1,908 @@
+{
+  "ipType": "DAI",
+  "profiles": {
+    "1.0": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "AudioInterface": {
+              "label": "Audio Interface",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "RAM",
+                  "label": "RAM",
+                  "signals": [
+                    "CK12",
+                    "D1"
+                  ]
+                },
+                {
+                  "value": "PAD",
+                  "label": "PAD",
+                  "signals": [
+                    "BCLK",
+                    "CK12",
+                    "SDATA",
+                    "D1",
+                    "LRO"
+                  ]
+                },
+                {
+                  "value": "DAC",
+                  "label": "DAC",
+                  "signals": [
+                    "BCLK",
+                    "CK12",
+                    "SDATA",
+                    "D1",
+                    "LRO"
+                  ]
+                }
+              ],
+              "role": "signal-add",
+              "templateInitial": "disable"
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "parameters": {},
+          "groups": {
+            "BasicParameters": {
+              "label": "Basic Parameters",
+              "parameters": {
+                "Mclk": {
+                  "label": "Master Clock",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "12MHz",
+                      "label": "12MHz"
+                    },
+                    {
+                      "value": "13MHz",
+                      "label": "13MHz"
+                    }
+                  ],
+                  "templateInitial": "12MHz"
+                },
+                "SampleRate": {
+                  "label": "Sample Rate",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "8KHz",
+                      "label": "8KHz"
+                    },
+                    {
+                      "value": "11KHz",
+                      "label": "11KHz"
+                    },
+                    {
+                      "value": "12KHz",
+                      "label": "12KHz"
+                    },
+                    {
+                      "value": "16KHz",
+                      "label": "16KHz"
+                    },
+                    {
+                      "value": "22KHz",
+                      "label": "22KHz"
+                    },
+                    {
+                      "value": "24KHz",
+                      "label": "24KHz"
+                    },
+                    {
+                      "value": "32KHz",
+                      "label": "32KHz"
+                    },
+                    {
+                      "value": "44KHz",
+                      "label": "44KHz"
+                    },
+                    {
+                      "value": "48KHz",
+                      "label": "48KHz"
+                    },
+                    {
+                      "value": "88KHz",
+                      "label": "88KHz"
+                    },
+                    {
+                      "value": "96KHz",
+                      "label": "96KHz"
+                    },
+                    {
+                      "value": "176KHz",
+                      "label": "176KHz"
+                    },
+                    {
+                      "value": "192KHz",
+                      "label": "192KHz"
+                    }
+                  ],
+                  "templateInitial": "48KHz"
+                },
+                "DataSize": {
+                  "label": "Data Size",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "16bit",
+                      "label": "16bit"
+                    },
+                    {
+                      "value": "18bit",
+                      "label": "18bit"
+                    },
+                    {
+                      "value": "20bit",
+                      "label": "20bit"
+                    },
+                    {
+                      "value": "24bit",
+                      "label": "24bit"
+                    }
+                  ],
+                  "templateInitial": "16bit"
+                },
+                "DataPacked": {
+                  "label": "Data Packed",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "enable",
+                      "label": "Enable"
+                    },
+                    {
+                      "value": "disable",
+                      "label": "Disable"
+                    }
+                  ],
+                  "templateInitial": "enable",
+                  "appliesWhen": {
+                    "DataSize": {
+                      "notIn": [
+                        "16bit"
+                      ]
+                    }
+                  }
+                },
+                "ChannelMode": {
+                  "label": "Channel Mode",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "MonoLeft",
+                      "label": "Mono Left"
+                    },
+                    {
+                      "value": "MonoRight",
+                      "label": "Mono Right"
+                    },
+                    {
+                      "value": "Stereo",
+                      "label": "Stereo"
+                    }
+                  ],
+                  "templateInitial": "Stereo"
+                },
+                "WindFilterMode": {
+                  "label": "Wind Filter Mode",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "OFF",
+                      "label": "Wind filter off"
+                    },
+                    {
+                      "value": "mode1",
+                      "label": "Wind filter mode 1"
+                    },
+                    {
+                      "value": "mode2",
+                      "label": "Wind filter mode 2"
+                    },
+                    {
+                      "value": "mode3",
+                      "label": "Wind filter mode 3"
+                    }
+                  ],
+                  "templateInitial": "OFF"
+                },
+                "LeftGain": {
+                  "label": "Left Gain",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 127,
+                  "templateInitial": 0
+                },
+                "RightGain": {
+                  "label": "Right Gain",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 127,
+                  "templateInitial": 0
+                }
+              }
+            },
+            "AdvancedParameters": {
+              "label": "Advanced Parameters",
+              "parameters": {
+                "Activation": {
+                  "label": "AGC activation",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "disable",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "enable",
+                      "label": "Enable"
+                    }
+                  ],
+                  "templateInitial": "disable"
+                },
+                "TargetLevel": {
+                  "label": "Target Level",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": 0,
+                      "label": "0dB"
+                    },
+                    {
+                      "value": 1,
+                      "label": "-1.5dB"
+                    },
+                    {
+                      "value": 2,
+                      "label": "-3.0dB"
+                    },
+                    {
+                      "value": 3,
+                      "label": "-4.5dB"
+                    },
+                    {
+                      "value": 4,
+                      "label": "-6.0dB"
+                    },
+                    {
+                      "value": 5,
+                      "label": "-7.5dB"
+                    },
+                    {
+                      "value": 6,
+                      "label": "-9.0dB"
+                    },
+                    {
+                      "value": 7,
+                      "label": "-10.5dB"
+                    },
+                    {
+                      "value": 8,
+                      "label": "-12.0dB"
+                    },
+                    {
+                      "value": 9,
+                      "label": "-13.5dB"
+                    },
+                    {
+                      "value": 10,
+                      "label": "-15.0dB"
+                    },
+                    {
+                      "value": 11,
+                      "label": "-16.5dB"
+                    },
+                    {
+                      "value": 12,
+                      "label": "-18.0dB"
+                    },
+                    {
+                      "value": 13,
+                      "label": "-19.5dB"
+                    },
+                    {
+                      "value": 14,
+                      "label": "-21.0dB"
+                    },
+                    {
+                      "value": 15,
+                      "label": "-22.5dB"
+                    }
+                  ],
+                  "templateInitial": 13,
+                  "appliesWhen": {
+                    "Activation": {
+                      "eq": "enable"
+                    }
+                  }
+                },
+                "MaxGain": {
+                  "label": "Max Gain",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": 0,
+                      "label": "0dB"
+                    },
+                    {
+                      "value": 1,
+                      "label": "1.5dB"
+                    },
+                    {
+                      "value": 2,
+                      "label": "3.0dB"
+                    },
+                    {
+                      "value": 3,
+                      "label": "4.5dB"
+                    },
+                    {
+                      "value": 4,
+                      "label": "6.0dB"
+                    },
+                    {
+                      "value": 5,
+                      "label": "7.5dB"
+                    },
+                    {
+                      "value": 6,
+                      "label": "9.0dB"
+                    },
+                    {
+                      "value": 7,
+                      "label": "10.5dB"
+                    },
+                    {
+                      "value": 8,
+                      "label": "12.0dB"
+                    },
+                    {
+                      "value": 9,
+                      "label": "13.5dB"
+                    },
+                    {
+                      "value": 10,
+                      "label": "15.0dB"
+                    },
+                    {
+                      "value": 11,
+                      "label": "16.5dB"
+                    },
+                    {
+                      "value": 12,
+                      "label": "18.0dB"
+                    },
+                    {
+                      "value": 13,
+                      "label": "19.5dB"
+                    },
+                    {
+                      "value": 14,
+                      "label": "21.0dB"
+                    },
+                    {
+                      "value": 15,
+                      "label": "22.5dB"
+                    },
+                    {
+                      "value": 16,
+                      "label": "23.0dB"
+                    },
+                    {
+                      "value": 19,
+                      "label": "24.5dB"
+                    },
+                    {
+                      "value": 20,
+                      "label": "26.0dB"
+                    },
+                    {
+                      "value": 21,
+                      "label": "27.5dB"
+                    },
+                    {
+                      "value": 22,
+                      "label": "29.0dB"
+                    },
+                    {
+                      "value": 23,
+                      "label": "30.5dB"
+                    },
+                    {
+                      "value": 24,
+                      "label": "32.0dB"
+                    },
+                    {
+                      "value": 25,
+                      "label": "33.5dB"
+                    },
+                    {
+                      "value": 26,
+                      "label": "35.0dB"
+                    },
+                    {
+                      "value": 27,
+                      "label": "36.5dB"
+                    },
+                    {
+                      "value": 28,
+                      "label": "38.0dB"
+                    },
+                    {
+                      "value": 29,
+                      "label": "39.5dB"
+                    },
+                    {
+                      "value": 30,
+                      "label": "41.0dB"
+                    },
+                    {
+                      "value": 31,
+                      "label": "42.5dB"
+                    }
+                  ],
+                  "templateInitial": 0,
+                  "appliesWhen": {
+                    "Activation": {
+                      "eq": "enable"
+                    }
+                  }
+                },
+                "MinGain": {
+                  "label": "Min Gain",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": 0,
+                      "label": "0dB"
+                    },
+                    {
+                      "value": 1,
+                      "label": "1.5dB"
+                    },
+                    {
+                      "value": 2,
+                      "label": "3.0dB"
+                    },
+                    {
+                      "value": 3,
+                      "label": "4.5dB"
+                    },
+                    {
+                      "value": 4,
+                      "label": "6.0dB"
+                    },
+                    {
+                      "value": 5,
+                      "label": "7.5dB"
+                    },
+                    {
+                      "value": 6,
+                      "label": "9.0dB"
+                    },
+                    {
+                      "value": 7,
+                      "label": "10.5dB"
+                    },
+                    {
+                      "value": 8,
+                      "label": "12.0dB"
+                    },
+                    {
+                      "value": 9,
+                      "label": "13.5dB"
+                    },
+                    {
+                      "value": 10,
+                      "label": "15.0dB"
+                    },
+                    {
+                      "value": 11,
+                      "label": "16.5dB"
+                    },
+                    {
+                      "value": 12,
+                      "label": "18.0dB"
+                    },
+                    {
+                      "value": 13,
+                      "label": "19.5dB"
+                    },
+                    {
+                      "value": 14,
+                      "label": "21.0dB"
+                    },
+                    {
+                      "value": 15,
+                      "label": "22.5dB"
+                    },
+                    {
+                      "value": 16,
+                      "label": "23.0dB"
+                    },
+                    {
+                      "value": 19,
+                      "label": "24.5dB"
+                    },
+                    {
+                      "value": 20,
+                      "label": "26.0dB"
+                    },
+                    {
+                      "value": 21,
+                      "label": "27.5dB"
+                    },
+                    {
+                      "value": 22,
+                      "label": "29.0dB"
+                    },
+                    {
+                      "value": 23,
+                      "label": "30.5dB"
+                    },
+                    {
+                      "value": 24,
+                      "label": "32.0dB"
+                    },
+                    {
+                      "value": 25,
+                      "label": "33.5dB"
+                    },
+                    {
+                      "value": 26,
+                      "label": "35.0dB"
+                    },
+                    {
+                      "value": 27,
+                      "label": "36.5dB"
+                    },
+                    {
+                      "value": 28,
+                      "label": "38.0dB"
+                    },
+                    {
+                      "value": 29,
+                      "label": "39.5dB"
+                    },
+                    {
+                      "value": 30,
+                      "label": "41.0dB"
+                    },
+                    {
+                      "value": 31,
+                      "label": "42.5dB"
+                    }
+                  ],
+                  "templateInitial": 31,
+                  "appliesWhen": {
+                    "Activation": {
+                      "eq": "enable"
+                    }
+                  }
+                },
+                "AttackTime": {
+                  "label": "Attack Time",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": 0,
+                      "label": "32ms"
+                    },
+                    {
+                      "value": 1,
+                      "label": "64ms"
+                    },
+                    {
+                      "value": 2,
+                      "label": "96ms"
+                    },
+                    {
+                      "value": 3,
+                      "label": "128ms"
+                    },
+                    {
+                      "value": 4,
+                      "label": "160ms"
+                    },
+                    {
+                      "value": 5,
+                      "label": "192ms"
+                    },
+                    {
+                      "value": 6,
+                      "label": "224ms"
+                    },
+                    {
+                      "value": 7,
+                      "label": "256ms"
+                    },
+                    {
+                      "value": 8,
+                      "label": "288ms"
+                    },
+                    {
+                      "value": 9,
+                      "label": "320ms"
+                    },
+                    {
+                      "value": 10,
+                      "label": "352ms"
+                    },
+                    {
+                      "value": 11,
+                      "label": "384ms"
+                    },
+                    {
+                      "value": 12,
+                      "label": "416ms"
+                    },
+                    {
+                      "value": 13,
+                      "label": "448ms"
+                    },
+                    {
+                      "value": 14,
+                      "label": "480ms"
+                    },
+                    {
+                      "value": 15,
+                      "label": "512ms"
+                    }
+                  ],
+                  "templateInitial": 4,
+                  "appliesWhen": {
+                    "Activation": {
+                      "eq": "enable"
+                    }
+                  }
+                },
+                "DecayTime": {
+                  "label": "Decay Time",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": 0,
+                      "label": "32ms"
+                    },
+                    {
+                      "value": 1,
+                      "label": "64ms"
+                    },
+                    {
+                      "value": 2,
+                      "label": "96ms"
+                    },
+                    {
+                      "value": 3,
+                      "label": "128ms"
+                    },
+                    {
+                      "value": 4,
+                      "label": "160ms"
+                    },
+                    {
+                      "value": 5,
+                      "label": "192ms"
+                    },
+                    {
+                      "value": 6,
+                      "label": "224ms"
+                    },
+                    {
+                      "value": 7,
+                      "label": "256ms"
+                    },
+                    {
+                      "value": 8,
+                      "label": "288ms"
+                    },
+                    {
+                      "value": 9,
+                      "label": "320ms"
+                    },
+                    {
+                      "value": 10,
+                      "label": "352ms"
+                    },
+                    {
+                      "value": 11,
+                      "label": "384ms"
+                    },
+                    {
+                      "value": 12,
+                      "label": "416ms"
+                    },
+                    {
+                      "value": 13,
+                      "label": "448ms"
+                    },
+                    {
+                      "value": 14,
+                      "label": "480ms"
+                    },
+                    {
+                      "value": 15,
+                      "label": "512ms"
+                    }
+                  ],
+                  "templateInitial": 4,
+                  "appliesWhen": {
+                    "Activation": {
+                      "eq": "enable"
+                    }
+                  }
+                },
+                "HoldTime": {
+                  "label": "Hold Time",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": 0,
+                      "label": "2ms"
+                    },
+                    {
+                      "value": 1,
+                      "label": "4ms"
+                    },
+                    {
+                      "value": 2,
+                      "label": "8ms"
+                    },
+                    {
+                      "value": 3,
+                      "label": "16ms"
+                    },
+                    {
+                      "value": 4,
+                      "label": "32ms"
+                    },
+                    {
+                      "value": 5,
+                      "label": "64ms"
+                    },
+                    {
+                      "value": 6,
+                      "label": "128ms"
+                    },
+                    {
+                      "value": 7,
+                      "label": "256ms"
+                    },
+                    {
+                      "value": 8,
+                      "label": "512ms"
+                    },
+                    {
+                      "value": 9,
+                      "label": "1.024s"
+                    },
+                    {
+                      "value": 10,
+                      "label": "2.048s"
+                    },
+                    {
+                      "value": 11,
+                      "label": "4.096s"
+                    },
+                    {
+                      "value": 12,
+                      "label": "8.192s"
+                    },
+                    {
+                      "value": 13,
+                      "label": "16.384s"
+                    },
+                    {
+                      "value": 14,
+                      "label": "32.768s"
+                    },
+                    {
+                      "value": 15,
+                      "label": "65.536s"
+                    }
+                  ],
+                  "templateInitial": 7,
+                  "appliesWhen": {
+                    "Activation": {
+                      "eq": "enable"
+                    }
+                  }
+                },
+                "NGActivation": {
+                  "label": "Noise-gate activation",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "disable",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "enable",
+                      "label": "Enable"
+                    }
+                  ],
+                  "templateInitial": "enable"
+                },
+                "NGThreshold": {
+                  "label": "Noise-gate threshold",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": 0,
+                      "label": "MIN_NG_THR"
+                    },
+                    {
+                      "value": 1,
+                      "label": "MIN_NG_THR+6dB"
+                    },
+                    {
+                      "value": 2,
+                      "label": "MIN_NG_THR+12dB"
+                    },
+                    {
+                      "value": 3,
+                      "label": "MIN_NG_THR+18dB"
+                    },
+                    {
+                      "value": 4,
+                      "label": "MIN_NG_THR+24dB"
+                    },
+                    {
+                      "value": 5,
+                      "label": "MIN_NG_THR+30dB"
+                    },
+                    {
+                      "value": 6,
+                      "label": "MIN_NG_THR+36dB"
+                    },
+                    {
+                      "value": 7,
+                      "label": "MIN_NG_THR+42dB"
+                    }
+                  ],
+                  "templateInitial": 0,
+                  "appliesWhen": {
+                    "NGActivation": {
+                      "eq": "enable"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    }
+  }
+}

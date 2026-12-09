@@ -3,6 +3,7 @@ import { createVendorWorkspace, vendorWorkspaceParent } from './vendor-workspace
 
 interface Options {
   readonly snapshotRoot: string
+  readonly preferenceRoot: string
   readonly requireFrame: (event: IpcMainInvokeEvent) => void
   readonly pickDirectory: (event: IpcMainInvokeEvent) => Promise<string | null>
   readonly assertRootAllowed: (path: string) => void
@@ -38,6 +39,7 @@ export function registerVendorWorkspaceIpc(ipc: Pick<IpcMain, 'handle'>, options
       const receipt = await createVendorWorkspace(raw, {
         parent: selected.get(frame),
         snapshotRoot: options.snapshotRoot,
+        preferenceRoot: options.preferenceRoot,
         assertAllowed(path) {
           if (requireFrame(event) !== frame) throw new Error('创建厂商仓的窗口已变化')
           options.assertRootAllowed(path)

@@ -1,0 +1,115 @@
+{
+  "ipType": "ETH",
+  "profiles": {
+    "1.0": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {}
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "parameters": {},
+          "groups": {
+            "General": {
+              "label": "General:Ethernet Configuration",
+              "parameters": {
+                "PhyAddress": {
+                  "label": "Phy Address",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 32,
+                  "templateInitial": 0
+                },
+                "AutoNegotiation": {
+                  "label": "Auto Negotiation",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "Enable",
+                      "label": "Enable"
+                    },
+                    {
+                      "value": "Disable",
+                      "label": "Disable"
+                    }
+                  ],
+                  "templateInitial": "Enable"
+                },
+                "Speed": {
+                  "label": "Speed",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "10M",
+                      "label": "10M"
+                    },
+                    {
+                      "value": "100M",
+                      "label": "100M"
+                    }
+                  ],
+                  "templateInitial": "100M"
+                },
+                "ChecksumMode": {
+                  "label": "Checksum Mode",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "Hardware",
+                      "label": "Hardware"
+                    },
+                    {
+                      "value": "Software",
+                      "label": "Software"
+                    }
+                  ],
+                  "templateInitial": "Hardware"
+                }
+              }
+            },
+            "EthernetBasicConfiguration": {
+              "label": "Ethernet Basic Configuration",
+              "parameters": {
+                "RxMode": {
+                  "label": "Rx Mode",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "InterruptMode",
+                      "label": "Interrupt Mode"
+                    },
+                    {
+                      "value": "PollingMode",
+                      "label": "Polling Mode"
+                    }
+                  ],
+                  "templateInitial": "PollingMode"
+                }
+              }
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    }
+  }
+}

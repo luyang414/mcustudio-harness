@@ -1,0 +1,178 @@
+{
+  "ipType": "COMP",
+  "version": "5.0",
+  "sources": [
+    {
+      "path": "v3/ips/COMP/ui/5.0.cjs",
+      "sha256": "b659e8550906144cdfe4664bde2dd2ecc3ea451c2d71ab7bfe8bfdb14824c418"
+    }
+  ],
+  "gaps": [
+    {
+      "profile": "5.0",
+      "field": "MODE.InputPlus",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "select",
+        "options": []
+      }
+    },
+    {
+      "profile": "5.0",
+      "field": "MODE.InputMinus",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "select",
+        "options": [],
+        "appliesWhen": {
+          "InputPlus": {
+            "notIn": [
+              "disable"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "profile": "5.0",
+      "field": "MODE.ExternalOutput",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "checkbox",
+        "signals": [
+          "OUT"
+        ]
+      }
+    },
+    {
+      "profile": "5.0",
+      "field": "Parameter.VrefSource",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "vcca",
+          "vrefbuf0p6v",
+          "vrefbuf1p5v",
+          "vrefbuf2p048v",
+          "vrefbuf2p5v"
+        ]
+      }
+    },
+    {
+      "profile": "5.0",
+      "field": "Parameter.VrefDivision",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "div1",
+          "div2",
+          "div3",
+          "div4",
+          "div5",
+          "div6",
+          "div7",
+          "div8",
+          "div9",
+          "div10",
+          "div11",
+          "div12",
+          "div13",
+          "div14",
+          "div15",
+          "div16",
+          "div17",
+          "div18",
+          "div19",
+          "div20",
+          "div21",
+          "div22",
+          "div23",
+          "div24",
+          "div25",
+          "div26",
+          "div27",
+          "div28",
+          "div29",
+          "div30",
+          "div31",
+          "div32",
+          "div33",
+          "div34",
+          "div35",
+          "div36",
+          "div37",
+          "div38",
+          "div39",
+          "div40",
+          "div41",
+          "div42",
+          "div43",
+          "div44",
+          "div45",
+          "div46",
+          "div47",
+          "div48",
+          "div49",
+          "div50",
+          "div51",
+          "div52",
+          "div53",
+          "div54",
+          "div55",
+          "div56",
+          "div57",
+          "div58",
+          "div59",
+          "div60",
+          "div61",
+          "div62",
+          "div63",
+          "vref"
+        ]
+      }
+    },
+    {
+      "profile": "5.0",
+      "field": "Parameter.BlankingSource",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "select",
+        "options": [
+          "none",
+          "timer4_oc3",
+          "timer15_oc1",
+          "timer1_oc5_comp1",
+          "timer2_oc3_comp1",
+          "timer3_oc3_comp1",
+          "timer8_oc5_comp1",
+          "timer18_oc3_comp1",
+          "timer1_oc5_comp2",
+          "timer2_oc3_comp2",
+          "timer3_oc3_comp2",
+          "timer8_oc5_comp2",
+          "timer18_oc3_comp2",
+          "timer1_oc5_comp3",
+          "timer2_oc4_comp3",
+          "timer3_oc3_comp3",
+          "timer8_oc5_comp3",
+          "timer18_oc4_comp3",
+          "timer3_oc4_comp4",
+          "timer8_oc5_comp4",
+          "timer1_oc5_comp4",
+          "timer15_oc2_comp4",
+          "timer18_oc4_comp4"
+        ]
+      }
+    }
+  ],
+  "differences": {
+    "added": [],
+    "removed": [],
+    "changed": [
+      "Parameter.BlankingSource",
+      "Parameter.VrefSource"
+    ]
+  }
+}

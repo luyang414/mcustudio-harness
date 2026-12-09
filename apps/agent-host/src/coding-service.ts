@@ -1634,6 +1634,10 @@ export function createCodingService(
     const canMutate = executionMode !== 'read-only' && !executionPlanMode
     const embeddedSkills = preset.capabilities.embeddedSkills
     const vendorSkills = preset.capabilities.vendorSkills
+    const projectResourceGrants = deps.projectResourceGrants ?? (() => readProjectResourceGrants(workspaceRoot, env))
+    const vendorSkillName = 'produce-mcu-knowledge'
+    const vendorSkillPath = `.agents/skills/${vendorSkillName}/SKILL.md`
+    const projectVendorSkill = vendorSkills && projectResourceGrants().some(grant => grant.path === vendorSkillPath)
     if (canMutate && embeddedSkills) embeddedPython ??= resolveEmbeddedPython({
       override: env.MCU_PYTHON, path: trustedPathOf(env) ?? env.PATH ?? process.env.PATH ?? '',
       workspace: workspaceRoot,
@@ -1783,7 +1787,9 @@ export function createCodingService(
         ...(canMutate && toolConfig !== undefined && existsSync(toolConfig)
           ? [`Embeddedskills tool configuration: ${JSON.stringify(toolConfig)}. Pass it using --tool-config to workflow diagnose and keil_build.py. For other Skills, use their documented flags to pass verified tool paths.`] : []),
         ...(vendorSkills ? [
-          'This session composes the bundled vendor knowledge-production Skill. Read its SKILL.md with read_skill before inspecting production inputs or running repository scripts; vendor registrations and tools stay in the workspace.',
+          projectVendorSkill
+            ? `Use the authorized project Skill at ${vendorSkillPath}. If it is unavailable, report the project Skill problem and pause production until the maintainer restores the authorized file or approves the new digest.`
+            : 'Use the bundled compatibility Skill for this workspace. Vendor registrations and tools stay in the workspace.',
         ] : []),
       ],
       contextSuffix: () => {
@@ -1871,7 +1877,7 @@ export function createCodingService(
       // 密钥放工作区外的用户级私有目录；工作区内或未注入时退回进程内随机密钥，不落工作区。
       ...(evidenceKeyDir === undefined || pathInsideOrUnknown(workspaceRoot, evidenceKeyDir)
         ? {} : { evidenceKeyDir }),
-      projectResourceGrants: deps.projectResourceGrants ?? (() => readProjectResourceGrants(workspaceRoot, env)),
+      projectResourceGrants,
       codingToolAllowed: allowsTool,
       ...(env.MCU_CODING_SUBAGENTS === '1' ? {
         subagents: {
@@ -1917,11 +1923,13 @@ export function createCodingService(
       skillCatalogPriorityPaths: [
         ...(embeddedSkills ? ['firmware-workflow', 'keil', 'iar', 'gcc', 'makefile', 'openocd', 'jlink', 'probe-rs', 'serial', 'terminal-session']
           .map(name => join(embeddedSkillsRoot, name)) : []),
-        ...(vendorSkills ? [join(vendorSkillsRoot, 'produce-mcu-knowledge')] : []),
+        ...(projectVendorSkill ? [join(workspaceRoot, dirname(vendorSkillPath))]
+          : vendorSkills ? [join(vendorSkillsRoot, vendorSkillName)] : []),
         ...(embeddedSkills && projectTemplateEntry !== undefined ? [projectTemplateEntry.directory] : []),
         ...(embeddedSkills ? knowledgePaths : []),
       ],
       skillOverridePaths: vendorSkills ? [vendorSkillsRoot] : [],
+      ...(projectVendorSkill ? { projectSkillOverrides: { [vendorSkillName]: vendorSkillPath } } : {}),
       codingTools: (ledger): readonly ToolDefinition[] => {
         const trustedPath = trustedPathOf(env)
         const sharedBackgroundJobs = runtime.jobs

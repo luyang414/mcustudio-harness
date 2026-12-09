@@ -389,11 +389,19 @@ function missingClockInputs(result) {
 
 function getMeasuredClockHz(clock, values, measured, clockPath, isTim, isAdc, isPclk) {
   if (measured.pclkHz === undefined) return { hz: null }
-  if (!isPclk) return { hz: null }
+  const timerMode = isTim && clockPath?.map(id => clock.nodes.find(node => node.id === id))
+    .find(node => node?.kind === 'mux' && node.options.some(option => option.source === 'TIM_DIV')
+      && node.options.some(option => option.source === 'PCLK_CLK'))
+  if (!isPclk && !timerMode) return { hz: null }
   if (!Number.isSafeInteger(measured.pclkHz) || measured.pclkHz <= 0) {
     return { error: { field: 'clock.measured.pclkHz', value: measured.pclkHz } }
   }
   if (isTim) {
+    if (timerMode) {
+      const option = optionOf(timerMode, values[timerMode.id])
+      if (!option) return { missing: [timerMode.id] }
+      if (option.source === 'PCLK_CLK') return { hz: measured.pclkHz, inputs: { pclkHz: measured.pclkHz } }
+    }
     const ppre = measured.ppre ?? clockFactor(clock, timDividerFor(clockPath), values)
     if (ppre === undefined) return { missing: ['ppre'] }
     if (!Number.isSafeInteger(ppre) || ppre <= 0) return { error: { field: 'clock.measured.ppre', value: measured.ppre } }
@@ -552,7 +560,7 @@ function getPin(readDevice, pad) {
 }
 
 function getGuide(packPath, entry, manifest) {
-  const relative = manifest.ipGuides?.[entry.ipType]
+  const relative = entry.guide ?? manifest.ipGuides?.[entry.ipType]
   if (typeof relative !== 'string' || relative === '') return answer('not_covered', null, { field: 'guide' })
   if (!relative.startsWith('ips/') || relative.includes('\\')
     || relative.split('/').some((part) => part === '' || part === '.' || part === '..')) {
@@ -569,11 +577,12 @@ function evaluateParameters(definitions, selections) {
   ]))
 }
 
-function verifyCoverage(packPath, entry, device) {
+function verifyCoverage(packPath, entry, device, instance) {
   const file = path.join(packPath, 'coverage.json')
   if (!fs.existsSync(file)) return { status: 'not_covered', gaps: ['coverage.json is missing'] }
   const coverage = readJson(file)
-  const item = (coverage.items ?? []).find((entryItem) => entryItem.ipType === entry.ipType)
+  const item = (coverage.items ?? []).find((entryItem) => entryItem.ipType === entry.ipType
+    && (!entryItem.instances || (entryItem.instances.includes(instance) && entryItem.parts.includes(device))))
   if (item === undefined) return { status: 'not_covered', gaps: [`${entry.ipType} is not listed in coverage.json`] }
   if (Array.isArray(item.parts) && !item.parts.includes(device)) {
     return { status: 'not_covered', gaps: [`${entry.ipType} is not covered for ${device}`] }
@@ -660,7 +669,7 @@ function verifyRequest(packPath, readDevice, request, instances, clock, evidence
       }
     }
   }
-  const pinIndex = indexPins(readDevice('pins.json'))
+  const pinIndex = indexPins(readDevice('pins.json', { pins: [] }))
 
   for (const name of names) {
     const entry = instances[name]
@@ -761,7 +770,7 @@ function verifyRequest(packPath, readDevice, request, instances, clock, evidence
     addMissing(rcc.missing)
     addStatus(rcc.status)
 
-    const coverage = verifyCoverage(packPath, entry, request.device)
+    const coverage = verifyCoverage(packPath, entry, request.device, name)
     checks.push({ instance: name, id: 'coverage', status: coverage.status })
     for (const gap of coverage.gaps ?? []) gaps.add(`${name}: ${gap}`)
     if (coverage.status !== 'pass') addStatus(coverage.status === 'not_covered' ? 'not_covered' : 'incomplete')
@@ -857,7 +866,7 @@ function peripheralConfig(ipPath, readDevice, request, evidence) {
     }
     return ok({ ...responses, ...projection, evidence_refs: refs, evidence_status: 'mapped' })
   }
-  const pins = indexPins(readDevice('pins.json'))
+  const pins = indexPins(readDevice('pins.json', { pins: [] }))
   const modes = config.modes.filter(appliesTo).map(({ appliesTo: _appliesTo, signals = [], ...mode }) => ({
     ...mode,
     signals: signals.filter((signal) => pins.has(signalName(instance, signal)))
@@ -1002,7 +1011,9 @@ function dispatch(packPath, readDevice, request, manifest) {
   const definitions = { ...flattenParameterModules(profile), ...entry.parameterOverrides }
   for (const key of entry.removedParameters ?? []) delete definitions[key]
   const hints = collectHints(profile)
-  const pinIndex = indexPins(readDevice('pins.json'))
+  const pinData = readDevice('pins.json', null)
+  if (action === 'pins' && !pinData?.pins?.length) return answer('not_covered', null, { field: 'pins' })
+  const pinIndex = indexPins(pinData ?? { pins: [] })
   const pins = filterByPackage(definitions, instance, pinIndex)
   const invalid = checkSelections(definitions, selections)
   if (invalid) return invalid
@@ -1029,7 +1040,10 @@ function query(packPath, request) {
   }
   if (!manifest.devices.includes(request.device)) return { ...context, ...answer('not_covered', null, { field: 'device' }) }
 
-  const readDevice = (file) => readJson(path.join(packPath, 'devices', request.device, file))
+  const readDevice = (file, fallback) => {
+    const devicePath = path.join(packPath, 'devices', request.device, file)
+    return fallback !== undefined && !fs.existsSync(devicePath) ? fallback : readJson(devicePath)
+  }
   const { package: packageName } = readDevice('info.json')
   const target = { ...context, package: packageName }
   if (request.package !== undefined && request.package !== packageName) {
@@ -1047,8 +1061,10 @@ if (require.main === module) {
       throw new Error('Usage: node query.cjs [--request <json>] [package-root]')
     }
     const bundled = path.join(__dirname, 'references', 'knowledge')
-    const packPath = target ? path.resolve(target) : fs.existsSync(bundled)
-      ? bundled : path.join(__dirname, '..', 'puya.py32f072e')
+    if (!target && !fs.existsSync(bundled)) {
+      throw new Error('Usage: node query.cjs <package-root> or --request <json> <package-root>')
+    }
+    const packPath = target ? path.resolve(target) : bundled
     const request = inline ? args[1] : fs.readFileSync(0, 'utf8')
     const input = JSON.parse(request.replace(/^\uFEFF/, ''))
     console.log(JSON.stringify(query(packPath, input), null, 2))

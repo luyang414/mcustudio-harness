@@ -1,0 +1,73 @@
+{
+  "ipType": "RNG",
+  "profiles": {
+    "1.0": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "Activated": {
+              "label": "Activated",
+              "type": "boolean",
+              "templateInitial": false
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "parameters": {
+            "RandomSrc0": {
+              "label": "Random Source 0",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "Disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "Enable",
+                  "label": "Enable"
+                }
+              ],
+              "templateInitial": "Disable"
+            },
+            "RandomSrc1": {
+              "label": "Random Source 1",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "Disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "Enable",
+                  "label": "Enable"
+                }
+              ],
+              "templateInitial": "Disable"
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    }
+  }
+}

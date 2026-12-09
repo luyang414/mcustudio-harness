@@ -1,0 +1,348 @@
+{
+  "ipType": "DAO",
+  "profiles": {
+    "1.0": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "AudioInterface": {
+              "label": "Audio Interface",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "RAM",
+                  "label": "RAM",
+                  "signals": [
+                    "BCLK",
+                    "SDATA",
+                    "LRO"
+                  ]
+                },
+                {
+                  "value": "PAD",
+                  "label": "PAD (I2S)",
+                  "signals": [
+                    "BCLK",
+                    "SDATA",
+                    "LRO"
+                  ]
+                },
+                {
+                  "value": "ADC",
+                  "label": "ADC"
+                }
+              ],
+              "role": "signal-add",
+              "templateInitial": "disable"
+            },
+            "LOEnable": {
+              "label": "LO Enable",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "LO_LP",
+                "LO_LN",
+                "LO_RP",
+                "LO_RN"
+              ],
+              "appliesWhen": {
+                "AudioInterface": {
+                  "notIn": [
+                    "disable"
+                  ]
+                }
+              }
+            },
+            "BOEnable": {
+              "label": "BO Enable",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "BO_LP",
+                "BO_LN",
+                "BO_RP",
+                "BO_RN"
+              ],
+              "appliesWhen": {
+                "AudioInterface": {
+                  "notIn": [
+                    "disable"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "parameters": {},
+          "groups": {
+            "BasicParameters": {
+              "label": "Basic Parameters",
+              "parameters": {
+                "Mclk": {
+                  "label": "Master Clock",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "24MHz",
+                      "label": "24MHz"
+                    },
+                    {
+                      "value": "26MHz",
+                      "label": "26MHz"
+                    }
+                  ],
+                  "templateInitial": "24MHz"
+                },
+                "SampleRate": {
+                  "label": "Sample Rate",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "8KHz",
+                      "label": "8KHz"
+                    },
+                    {
+                      "value": "11KHz",
+                      "label": "11KHz"
+                    },
+                    {
+                      "value": "12KHz",
+                      "label": "12KHz"
+                    },
+                    {
+                      "value": "16KHz",
+                      "label": "16KHz"
+                    },
+                    {
+                      "value": "22KHz",
+                      "label": "22KHz"
+                    },
+                    {
+                      "value": "24KHz",
+                      "label": "24KHz"
+                    },
+                    {
+                      "value": "32KHz",
+                      "label": "32KHz"
+                    },
+                    {
+                      "value": "44KHz",
+                      "label": "44KHz"
+                    },
+                    {
+                      "value": "48KHz",
+                      "label": "48KHz"
+                    },
+                    {
+                      "value": "88KHz",
+                      "label": "88KHz"
+                    },
+                    {
+                      "value": "96KHz",
+                      "label": "96KHz"
+                    },
+                    {
+                      "value": "176KHz",
+                      "label": "176KHz"
+                    },
+                    {
+                      "value": "192KHz",
+                      "label": "192KHz"
+                    }
+                  ],
+                  "templateInitial": "48KHz"
+                },
+                "DataSize": {
+                  "label": "Data Size",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "16bit",
+                      "label": "16bit"
+                    },
+                    {
+                      "value": "18bit",
+                      "label": "18bit"
+                    },
+                    {
+                      "value": "20bit",
+                      "label": "20bit"
+                    },
+                    {
+                      "value": "24bit",
+                      "label": "24bit"
+                    }
+                  ],
+                  "templateInitial": "16bit"
+                },
+                "DataPacked": {
+                  "label": "Data Packed",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "enable",
+                      "label": "Enable"
+                    },
+                    {
+                      "value": "disable",
+                      "label": "Disable"
+                    }
+                  ],
+                  "templateInitial": "disable",
+                  "appliesWhen": {
+                    "DataSize": {
+                      "notIn": [
+                        "16bit"
+                      ]
+                    }
+                  }
+                },
+                "MonoData": {
+                  "label": "Data Mode",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "Stereo",
+                      "label": "Stereo"
+                    },
+                    {
+                      "value": "Mono",
+                      "label": "Mono"
+                    }
+                  ],
+                  "templateInitial": "Stereo"
+                }
+              }
+            },
+            "StreamA": {
+              "label": "Stream A",
+              "parameters": {
+                "ChannelModeSA": {
+                  "label": "Channel Mode",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "Shutdown",
+                      "label": "Shutdown"
+                    },
+                    {
+                      "value": "MonoLeft",
+                      "label": "Mono Left"
+                    },
+                    {
+                      "value": "MonoRight",
+                      "label": "Mono Right"
+                    },
+                    {
+                      "value": "Stereo",
+                      "label": "Stereo"
+                    }
+                  ],
+                  "templateInitial": "Stereo"
+                },
+                "LeftGainSA": {
+                  "label": "Left Gain",
+                  "type": "integer",
+                  "min": -127,
+                  "max": 127,
+                  "templateInitial": 0
+                },
+                "RightGainSA": {
+                  "label": "Right Gain",
+                  "type": "integer",
+                  "min": -127,
+                  "max": 127,
+                  "templateInitial": 0
+                }
+              }
+            },
+            "StreamB": {
+              "label": "Stream B",
+              "parameters": {
+                "ChannelModeSB": {
+                  "label": "Channel Mode",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "Shutdown",
+                      "label": "Shutdown"
+                    },
+                    {
+                      "value": "MonoLeft",
+                      "label": "Mono Left"
+                    },
+                    {
+                      "value": "MonoRight",
+                      "label": "Mono Right"
+                    },
+                    {
+                      "value": "Stereo",
+                      "label": "Stereo"
+                    }
+                  ],
+                  "templateInitial": "Shutdown"
+                },
+                "LeftGainSB": {
+                  "label": "Left Gain",
+                  "type": "integer",
+                  "min": -127,
+                  "max": 127,
+                  "templateInitial": 0
+                },
+                "RightGainSB": {
+                  "label": "Right Gain",
+                  "type": "integer",
+                  "min": -127,
+                  "max": 127,
+                  "templateInitial": 0
+                }
+              }
+            },
+            "Output": {
+              "label": "Output Modulator",
+              "parameters": {},
+              "groups": {
+                "LO": {
+                  "label": "LO (Line Out / Mercury)",
+                  "parameters": {}
+                },
+                "BO": {
+                  "label": "BO (Bridged Out / Titanium)",
+                  "parameters": {}
+                }
+              }
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    }
+  }
+}

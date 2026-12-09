@@ -1,15 +1,17 @@
 # 厂商制作指南
 
-首次制作真实系列时，先核对 `vendor.json`、目标完整料号与封装、授权资料及版本。根据任务给出一份短方案，说明首轮覆盖的表和外设、解析与构建入口、首个工程模板支持组合及验收方式。已有可用登记和脚本时沿用它们。只有缺项会影响产物时才请用户补充，例如 SDK 版本、官方工程或板卡资料。
+厂商仓可以在 MCU Studio、Codex 或 Claude Code 中打开。根目录 [AGENTS.md](../AGENTS.md) 登记协作规则，[厂商制作 Skill](../.agents/skills/produce-mcu-knowledge/SKILL.md) 指导首轮系列基础包、外设专项与固件工程模板。厂商可以随仓维护这些工作流。
+
+在仓根运行 `pnpm example:verify`。这条命令展示从登记、解析、候选查询到打包和工程静态验证的连接。运行回执里的 Viewer 链接配合 `pnpm review:serve` 使用。真实系列和正式归档以本厂商的手册、SDK 及脚本为依据。
 
 ## 系列知识包
 
-1. 以 `templates/series/` 为起点，在 `knowledge/mcu/<vendor>/<series>/` 登记 `module.json`、`sources.json` 和 `tasks/<id>.json`。手册、SDK 和板卡资料放在 `inputs/raw/`，命令显式传 `--sources-root inputs/raw`。登记资料相对路径、版本、摘要和适用范围。SDK 登记带版本的解压目录及实际用到的相对文件，按示例 `sources.json` 记录 `files[]` 与 `sha256-tree` 摘要。
-2. 先从手册确定产品规格整表及目标封装的引脚与复用整表，再为首个外设用例补齐时钟路径和 SDK 依据。厂商按原件选择提取工具、实现解析和转换脚本，保留原厂名称，每条事实附原文定位。将料号、内存、启动、链接、库及工具链所需的参数写入系列 profile。遇到缺证或冲突，记录位置和受影响的事实。
-3. 用仓内 `prepare` 和 `knowledge:build` 生成、校验候选。在 Viewer 对照原件复核整表和外设证据，取得当前批次确认后归档，保留版本和内容指纹。`examples/minimal-series/verify.mjs` 展示登记、脚本、候选查询及打包的完整连接方式。
+以 `templates/series/` 为起点，在 `knowledge/mcu/<vendor>/<series>/` 登记 `module.json`、`sources.json` 和相应任务。脚本通过 `--sources-root` 读取 `inputs/raw/` 或用户指定的原件目录。SDK 登记带版本的解压目录及实际使用的相对文件，按示例 `sources.json` 记录 `files[]` 与 `sha256-tree` 摘要。
+
+先完成[系列基础包](../.agents/skills/produce-mcu-knowledge/references/series-foundation.md)，再用[外设专项 Skill](../.agents/skills/produce-mcu-peripheral/SKILL.md)补外设模式、参数和中间件。合成示例先产出两料号、两封装的基础包，再演示单任务的参数格式，工程静态验证从基础包读取 SDK 和 profile。请先阅读示例的系列解析与构建入口，再按真实资料实现仓内脚本。
+
+交付物是可安装的知识包归档。用归档实际验证清单、Skill 入口、引用和查询，保留候选及复核批次的指纹。
 
 ## 固件工程模板
 
-1. 在 `vendors/<vendor>/project-generate/` 从 `template.json` 骨架开始。参考当前厂商登记的 SDK 和官方工程，确定生成入口、厂商共用 Core 和 IDE 布局。明确启动文件、链接配置、编译宏、源文件与工具链所需器件支持包的来源。`examples/minimal-series/` 展示生成器和支持组合的写法。
-2. **系列知识包提供 SDK 和 `references/knowledge/project/profiles/<SERIES>.json`，工程模板提供生成器、Core 和 IDE 布局。** 用同一候选包的 SDK 与 profile 预检首个组合，核对系列、完整料号、封装、库、工具链、SDK 版本及所需器件支持包。按 `project-generate/1` 获得 `planHash`，按该计划创建工程，再用 `verify` 检查实际生成物。逐项处理警告，并核对生成的时钟配置。
-3. 用目标工具链编译确认后，将验证过的组合登记到 `supports[]`。实际交付时使用厂商仓的正式打包入口，工程模板与知识包独立归档。工程模板的 `template-manifest/1` 声明 `supports[]`、模板 Skill、生成器入口、文件摘要与内容指纹。安装与原生编译分别记录实际结果。
+从 `vendors/<vendor>/project-generate/` 开始。系列知识包提供 SDK 和 `references/knowledge/project/profiles/<SERIES>.json`，工程模板提供生成器、Core 和 IDE 布局。用匹配的知识包验证工程生成和实际工具链。模板以 `template-manifest/1` 单独交付，声明 `supports[]`、模板 Skill、生成器入口、文件摘要与内容指纹。可运行的生成器参考与来源见 `examples/minimal-series/reference/`。

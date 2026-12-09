@@ -47,7 +47,7 @@ export function VendorWorkspaceDialog({ api, onClose, onOpen, onWarning }: Props
     const created = receipt ?? await api.create({ vendorId, name: name.trim(), parentDirectory })
     if (receipt === undefined) {
       setReceipt(created)
-      const warning = [created.git.status === 'initialized' ? undefined : created.git.message, created.cleanupWarning].filter(Boolean).join('。')
+      const warning = [created.git.status === 'initialized' ? undefined : created.git.message, created.cleanupWarning, created.guidanceWarning].filter(Boolean).join('。')
       if (warning !== '') onWarning?.(warning)
     }
     try { await onOpen(created) }
@@ -92,6 +92,7 @@ export function VendorWorkspaceDialog({ api, onClose, onOpen, onWarning }: Props
       </dl>}
       {receipt !== undefined && receipt.git.status !== 'initialized' ? <p role="status">{receipt.git.message}</p> : null}
       {receipt?.cleanupWarning === undefined ? null : <p role="status">{receipt.cleanupWarning}</p>}
+      {receipt?.guidanceWarning === undefined ? null : <p role="status">{receipt.guidanceWarning}</p>}
       {error === undefined ? null : <p role="alert">{error}</p>}
       <footer className={css.footer}>
         <button type="button" className={css.button} disabled={busy} onClick={onClose}>{receipt === undefined ? '取消' : '关闭'}</button>

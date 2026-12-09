@@ -11,6 +11,8 @@ node_modules/
 dist/
 lib/
 !/apps/desktop/resources/vendor-workspace-template/v1/tools/build/lib/
+!/apps/desktop/resources/vendor-workspace-template/v1/tools/lib/
+!/apps/desktop/resources/vendor-workspace-template/v1/tools/lib/**
 !/scripts/lib/
 !/scripts/lib/cdp-driver.mjs
 # 固定版本受管 Python 运行时与依赖轮子的下载缓存（不进仓库）。

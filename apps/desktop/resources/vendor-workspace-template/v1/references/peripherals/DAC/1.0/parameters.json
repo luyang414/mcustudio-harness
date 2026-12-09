@@ -1,0 +1,505 @@
+{
+  "ipType": "DAC",
+  "profiles": {
+    "1.0": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "Enable1": {
+              "label": "OUT1 Configuration",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "OUT1"
+              ]
+            },
+            "Enable2": {
+              "label": "OUT2 Configuration",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "OUT2"
+              ]
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "parameters": {},
+          "groups": {
+            "Out1Configuration": {
+              "label": "DAC Out1 Settings",
+              "parameters": {
+                "OutputBuffer1": {
+                  "label": "Output Buffer",
+                  "appliesWhen": {
+                    "Enable1": {
+                      "eq": true
+                    }
+                  },
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "disable",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "enable",
+                      "label": "Enable"
+                    }
+                  ],
+                  "templateInitial": "enable"
+                },
+                "Trigger1": {
+                  "label": "Trigger",
+                  "appliesWhen": {
+                    "Enable1": {
+                      "eq": true
+                    }
+                  },
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "none",
+                      "label": "None"
+                    },
+                    {
+                      "value": "software",
+                      "label": "Software trigger"
+                    },
+                    {
+                      "value": "t6_trgo",
+                      "label": "Timer 6 Trigger Out event"
+                    },
+                    {
+                      "value": "t3_trgo",
+                      "label": "Timer 3 Trigger Out event"
+                    },
+                    {
+                      "value": "t7_trgo",
+                      "label": "Timer 7 Trigger Out event"
+                    },
+                    {
+                      "value": "t15_trgo",
+                      "label": "Timer 15 Trigger Out event"
+                    },
+                    {
+                      "value": "t2_trgo",
+                      "label": "Timer 2 Trigger Out event"
+                    },
+                    {
+                      "value": "exti_line9",
+                      "label": "EXTI Line 9"
+                    }
+                  ],
+                  "templateInitial": "none"
+                },
+                "WaveGenerationMode1": {
+                  "label": "Wave generation mode",
+                  "appliesWhen": {
+                    "Enable1": {
+                      "eq": true
+                    },
+                    "Trigger1": {
+                      "notIn": [
+                        "none"
+                      ]
+                    }
+                  },
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "disable",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "triangle",
+                      "label": "Triangle wave generation"
+                    },
+                    {
+                      "value": "noise",
+                      "label": "Noise wave generation"
+                    }
+                  ],
+                  "templateInitial": "disable"
+                },
+                "MaximumTriangleAmplitude1": {
+                  "label": "Maximum Triangle Amplitude",
+                  "appliesWhen": {
+                    "Enable1": {
+                      "eq": true
+                    },
+                    "WaveGenerationMode1": {
+                      "eq": "triangle"
+                    }
+                  },
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "triangle1",
+                      "label": "1"
+                    },
+                    {
+                      "value": "triangle3",
+                      "label": "3"
+                    },
+                    {
+                      "value": "triangle7",
+                      "label": "7"
+                    },
+                    {
+                      "value": "triangle15",
+                      "label": "15"
+                    },
+                    {
+                      "value": "triangle31",
+                      "label": "31"
+                    },
+                    {
+                      "value": "triangle63",
+                      "label": "63"
+                    },
+                    {
+                      "value": "triangle127",
+                      "label": "127"
+                    },
+                    {
+                      "value": "triangle255",
+                      "label": "255"
+                    },
+                    {
+                      "value": "triangle511",
+                      "label": "511"
+                    },
+                    {
+                      "value": "triangle1023",
+                      "label": "1023"
+                    },
+                    {
+                      "value": "triangle2047",
+                      "label": "2047"
+                    },
+                    {
+                      "value": "triangle4095",
+                      "label": "4095"
+                    }
+                  ],
+                  "templateInitial": "triangle1"
+                },
+                "NoiseAmplitude1": {
+                  "label": "Noise Amplitude",
+                  "appliesWhen": {
+                    "Enable1": {
+                      "eq": true
+                    },
+                    "WaveGenerationMode1": {
+                      "eq": "noise"
+                    }
+                  },
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "lfsr_bit0",
+                      "label": "Unmask DAC channel LFSR bit0"
+                    },
+                    {
+                      "value": "lfsr_bits1_0",
+                      "label": "Unmask DAC channel LFSR bits[1:0]"
+                    },
+                    {
+                      "value": "lfsr_bits2_0",
+                      "label": "Unmask DAC channel LFSR bits[2:0]"
+                    },
+                    {
+                      "value": "lfsr_bits3_0",
+                      "label": "Unmask DAC channel LFSR bits[3:0]"
+                    },
+                    {
+                      "value": "lfsr_bits4_0",
+                      "label": "Unmask DAC channel LFSR bits[4:0]"
+                    },
+                    {
+                      "value": "lfsr_bits5_0",
+                      "label": "Unmask DAC channel LFSR bits[5:0]"
+                    },
+                    {
+                      "value": "lfsr_bits6_0",
+                      "label": "Unmask DAC channel LFSR bits[6:0]"
+                    },
+                    {
+                      "value": "lfsr_bits7_0",
+                      "label": "Unmask DAC channel LFSR bits[7:0]"
+                    },
+                    {
+                      "value": "lfsr_bits8_0",
+                      "label": "Unmask DAC channel LFSR bits[8:0]"
+                    },
+                    {
+                      "value": "lfsr_bits9_0",
+                      "label": "Unmask DAC channel LFSR bits[9:0]"
+                    },
+                    {
+                      "value": "lfsr_bits10_0",
+                      "label": "Unmask DAC channel LFSR bits[10:0]"
+                    },
+                    {
+                      "value": "lfsr_bits11_0",
+                      "label": "Unmask DAC channel LFSR bits[11:0]"
+                    }
+                  ],
+                  "templateInitial": "lfsr_bit0"
+                }
+              }
+            },
+            "Out2Configuration": {
+              "label": "DAC Out2 Settings",
+              "parameters": {
+                "OutputBuffer2": {
+                  "label": "Output Buffer",
+                  "appliesWhen": {
+                    "Enable2": {
+                      "eq": true
+                    }
+                  },
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "disable",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "enable",
+                      "label": "Enable"
+                    }
+                  ],
+                  "templateInitial": "enable"
+                },
+                "Trigger2": {
+                  "label": "Trigger",
+                  "appliesWhen": {
+                    "Enable2": {
+                      "eq": true
+                    }
+                  },
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "none",
+                      "label": "None"
+                    },
+                    {
+                      "value": "software",
+                      "label": "Software trigger"
+                    },
+                    {
+                      "value": "t6_trgo",
+                      "label": "Timer 6 Trigger Out event"
+                    },
+                    {
+                      "value": "t3_trgo",
+                      "label": "Timer 3 Trigger Out event"
+                    },
+                    {
+                      "value": "t7_trgo",
+                      "label": "Timer 7 Trigger Out event"
+                    },
+                    {
+                      "value": "t15_trgo",
+                      "label": "Timer 15 Trigger Out event"
+                    },
+                    {
+                      "value": "t2_trgo",
+                      "label": "Timer 2 Trigger Out event"
+                    },
+                    {
+                      "value": "exti_line9",
+                      "label": "EXTI Line 9"
+                    }
+                  ],
+                  "templateInitial": "none"
+                },
+                "WaveGenerationMode2": {
+                  "label": "Wave generation mode",
+                  "appliesWhen": {
+                    "Enable2": {
+                      "eq": true
+                    },
+                    "Trigger2": {
+                      "notIn": [
+                        "none"
+                      ]
+                    }
+                  },
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "disable",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "triangle",
+                      "label": "Triangle wave generation"
+                    },
+                    {
+                      "value": "noise",
+                      "label": "Noise wave generation"
+                    }
+                  ],
+                  "templateInitial": "disable"
+                },
+                "MaximumTriangleAmplitude2": {
+                  "label": "Maximum Triangle Amplitude",
+                  "appliesWhen": {
+                    "Enable2": {
+                      "eq": true
+                    },
+                    "WaveGenerationMode2": {
+                      "eq": "triangle"
+                    }
+                  },
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "triangle1",
+                      "label": "1"
+                    },
+                    {
+                      "value": "triangle3",
+                      "label": "3"
+                    },
+                    {
+                      "value": "triangle7",
+                      "label": "7"
+                    },
+                    {
+                      "value": "triangle15",
+                      "label": "15"
+                    },
+                    {
+                      "value": "triangle31",
+                      "label": "31"
+                    },
+                    {
+                      "value": "triangle63",
+                      "label": "63"
+                    },
+                    {
+                      "value": "triangle127",
+                      "label": "127"
+                    },
+                    {
+                      "value": "triangle255",
+                      "label": "255"
+                    },
+                    {
+                      "value": "triangle511",
+                      "label": "511"
+                    },
+                    {
+                      "value": "triangle1023",
+                      "label": "1023"
+                    },
+                    {
+                      "value": "triangle2047",
+                      "label": "2047"
+                    },
+                    {
+                      "value": "triangle4095",
+                      "label": "4095"
+                    }
+                  ],
+                  "templateInitial": "triangle1"
+                },
+                "NoiseAmplitude2": {
+                  "label": "Noise Amplitude",
+                  "appliesWhen": {
+                    "Enable2": {
+                      "eq": true
+                    },
+                    "WaveGenerationMode2": {
+                      "eq": "noise"
+                    }
+                  },
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "lfsr_bit0",
+                      "label": "Unmask DAC channel LFSR bit0"
+                    },
+                    {
+                      "value": "lfsr_bits1_0",
+                      "label": "Unmask DAC channel LFSR bits[1:0]"
+                    },
+                    {
+                      "value": "lfsr_bits2_0",
+                      "label": "Unmask DAC channel LFSR bits[2:0]"
+                    },
+                    {
+                      "value": "lfsr_bits3_0",
+                      "label": "Unmask DAC channel LFSR bits[3:0]"
+                    },
+                    {
+                      "value": "lfsr_bits4_0",
+                      "label": "Unmask DAC channel LFSR bits[4:0]"
+                    },
+                    {
+                      "value": "lfsr_bits5_0",
+                      "label": "Unmask DAC channel LFSR bits[5:0]"
+                    },
+                    {
+                      "value": "lfsr_bits6_0",
+                      "label": "Unmask DAC channel LFSR bits[6:0]"
+                    },
+                    {
+                      "value": "lfsr_bits7_0",
+                      "label": "Unmask DAC channel LFSR bits[7:0]"
+                    },
+                    {
+                      "value": "lfsr_bits8_0",
+                      "label": "Unmask DAC channel LFSR bits[8:0]"
+                    },
+                    {
+                      "value": "lfsr_bits9_0",
+                      "label": "Unmask DAC channel LFSR bits[9:0]"
+                    },
+                    {
+                      "value": "lfsr_bits10_0",
+                      "label": "Unmask DAC channel LFSR bits[10:0]"
+                    },
+                    {
+                      "value": "lfsr_bits11_0",
+                      "label": "Unmask DAC channel LFSR bits[11:0]"
+                    }
+                  ],
+                  "templateInitial": "lfsr_bit0"
+                }
+              }
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    }
+  }
+}

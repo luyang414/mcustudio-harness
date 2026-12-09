@@ -1,0 +1,62 @@
+{
+  "ipType": "LPUART",
+  "version": "2.0",
+  "sources": [
+    {
+      "path": "v3/ips/LPUART/ui/2.0.cjs",
+      "sha256": "8704d6182954b00165b889db99ec88ed27dd6ab75db57c992b8cd486ff5ba447"
+    }
+  ],
+  "gaps": [
+    {
+      "profile": "2.0",
+      "field": "MODE.RS232",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          {
+            "value": "RTS",
+            "signals": [
+              "RTS"
+            ]
+          },
+          {
+            "value": "CTS",
+            "signals": [
+              "CTS"
+            ]
+          },
+          {
+            "value": "RTS_CTS",
+            "signals": [
+              "RTS",
+              "CTS"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "MODE.RS485",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "checkbox",
+        "signals": [
+          "DE"
+        ]
+      }
+    }
+  ],
+  "differences": {
+    "added": [
+      "Parameter.AdvancedParameters.FifoMode",
+      "Parameter.AdvancedParameters.RxfifoThreshold",
+      "Parameter.AdvancedParameters.TxfifoThreshold"
+    ],
+    "removed": [],
+    "changed": []
+  }
+}

@@ -1,0 +1,452 @@
+{
+  "ipType": "PWM",
+  "version": "1.0",
+  "sources": [
+    {
+      "path": "v3/ips/PWM/ui/1.0/ui.cjs",
+      "sha256": "513c926576a7c1dc21aebc9912e027b56ad02564d3ae9b1f0e45ffa4bcb7a35f"
+    }
+  ],
+  "gaps": [
+    {
+      "profile": "1.0",
+      "field": "MODE.ActiveBreakInput",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "checkbox",
+        "signals": [
+          "BKIN"
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Clock.ClockPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "noninverted",
+          "inverted"
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Clock.ClockPrescaler",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "div1",
+          "div2",
+          "div4",
+          "div8"
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Clock.ClockFilter",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": "0",
+        "max": "15"
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.BreakStateConfig.BreakState",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.BreakStateConfig.BreakPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "high",
+          "low"
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.BreakOutputConfig.AutomaticOutputState",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.BreakOutputConfig.LockConfiguration",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "off",
+          "level1",
+          "level2",
+          "level3"
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.BreakOutputConfig.DeadTime",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": "0",
+        "max": "255"
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Channel1_Dynamic.Channel1_Mode_PWM",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "pwm1",
+          "pwm2"
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Channel1_Dynamic.Channel1_Pulse",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 65535
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Channel1_Dynamic.Channel1_OutputComparePreload",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Channel1_Dynamic.Channel1_CHPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "high",
+          "low"
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Channel1_Dynamic.Channel1_CHNPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "high",
+          "low"
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Channel1_Dynamic.Channel1_CHState",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "reset",
+          "set"
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Channel1_Dynamic.Channel1_CHNState",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "reset",
+          "set"
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Channel2_Dynamic.Channel2_Mode_PWM",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "pwm1",
+          "pwm2"
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Channel2_Dynamic.Channel2_Pulse",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 65535
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Channel2_Dynamic.Channel2_OutputComparePreload",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Channel2_Dynamic.Channel2_CHPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "high",
+          "low"
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Channel2_Dynamic.Channel2_CHNPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "high",
+          "low"
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Channel2_Dynamic.Channel2_CHState",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "reset",
+          "set"
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Channel2_Dynamic.Channel2_CHNState",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "reset",
+          "set"
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Channel3_Dynamic.Channel3_Mode_PWM",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "pwm1",
+          "pwm2"
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Channel3_Dynamic.Channel3_Pulse",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 65535
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Channel3_Dynamic.Channel3_OutputComparePreload",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Channel3_Dynamic.Channel3_CHPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "high",
+          "low"
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Channel3_Dynamic.Channel3_CHNPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "high",
+          "low"
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Channel3_Dynamic.Channel3_CHState",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "reset",
+          "set"
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Channel3_Dynamic.Channel3_CHNState",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "reset",
+          "set"
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Channel4_Dynamic.Channel4_Mode_PWM",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "pwm1",
+          "pwm2"
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Channel4_Dynamic.Channel4_Pulse",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 65535
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Channel4_Dynamic.Channel4_OutputComparePreload",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Channel4_Dynamic.Channel4_CHPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "high",
+          "low"
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Channel4_Dynamic.Channel4_CHNPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "high",
+          "low"
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Channel4_Dynamic.Channel4_CHState",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "reset",
+          "set"
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Channel4_Dynamic.Channel4_CHNState",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "reset",
+          "set"
+        ]
+      }
+    }
+  ],
+  "differences": {
+    "added": [],
+    "removed": [],
+    "changed": []
+  }
+}

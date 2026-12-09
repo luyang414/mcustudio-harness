@@ -1,0 +1,65 @@
+{
+  "ipType": "JPEG",
+  "profiles": {
+    "1.0": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "Activated": {
+              "label": "Activated",
+              "type": "boolean",
+              "templateInitial": false
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "parameters": {
+            "OutPixelFormat": {
+              "label": "Output Pixel Format",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "ARGB",
+                  "label": "ARGB"
+                },
+                {
+                  "value": "ABGR",
+                  "label": "ABGR"
+                }
+              ],
+              "templateInitial": "ARGB"
+            },
+            "GlobalAlpha": {
+              "label": "Global Alpha (0-255)",
+              "type": "integer",
+              "min": 0,
+              "max": 255,
+              "templateInitial": 255
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    }
+  }
+}

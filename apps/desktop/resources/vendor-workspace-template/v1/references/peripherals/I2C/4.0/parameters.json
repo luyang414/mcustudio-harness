@@ -1,0 +1,259 @@
+{
+  "ipType": "I2C",
+  "profiles": {
+    "4.0": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "Mode": {
+              "label": "Mode",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "I2C",
+                  "label": "I2C",
+                  "signals": [
+                    "SCL",
+                    "SDA"
+                  ]
+                }
+              ],
+              "role": "mode",
+              "templateInitial": "disable"
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "parameters": {
+            "I2CSpeedMode": {
+              "label": "I2C Speed Mode",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "StandardMode",
+                  "label": "Standard Mode"
+                },
+                {
+                  "value": "FastMode",
+                  "label": "Fast Mode"
+                },
+                {
+                  "value": "FastPlusMode",
+                  "label": "Fast Plus Mode"
+                }
+              ]
+            },
+            "ClockSpeed": {
+              "label": "I2C Speed Frequency(Hz)",
+              "type": "integer",
+              "min": 0,
+              "max": 1000000,
+              "templateInitial": 100000
+            },
+            "DataHoldTimeSel": {
+              "label": "Data Hold Time Selection",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "Hardware",
+                  "label": "Hardware"
+                },
+                {
+                  "value": "Software",
+                  "label": "Software"
+                }
+              ],
+              "templateInitial": "Hardware"
+            },
+            "GeneralCallMode": {
+              "label": "General Call Address Detection",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "Enable",
+                  "label": "Enable"
+                },
+                {
+                  "value": "Disable",
+                  "label": "Disable"
+                }
+              ],
+              "templateInitial": "Disable"
+            },
+            "NoStretchMode": {
+              "label": "Clock No Stretch Mode",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "Disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "Enable",
+                  "label": "Enable"
+                }
+              ],
+              "templateInitial": "Disable"
+            },
+            "AddressingMode": {
+              "label": "Primary Address Length Selection",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "7BIT",
+                  "label": "7-bit"
+                },
+                {
+                  "value": "10BIT",
+                  "label": "10-bit"
+                }
+              ],
+              "templateInitial": "7BIT"
+            },
+            "OwnAddress1": {
+              "label": "Primary Slave Address",
+              "type": "integer",
+              "min": 0,
+              "max": 1023,
+              "templateInitial": 160,
+              "format": "hex"
+            },
+            "DualAddressMode": {
+              "label": "Dual Address Acknowledged",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "Disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "Enable",
+                  "label": "Enable"
+                }
+              ],
+              "templateInitial": "Enable"
+            },
+            "OwnAddress2": {
+              "label": "Secondary Slave Address",
+              "type": "integer",
+              "min": 0,
+              "max": 255,
+              "templateInitial": 0,
+              "format": "hex",
+              "appliesWhen": {
+                "DualAddressMode": {
+                  "eq": "Enable"
+                }
+              }
+            },
+            "OwnAddress2Masks": {
+              "label": "Secondary Slave Address Mask",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "NOMASK",
+                  "label": "No Mask"
+                },
+                {
+                  "value": "MASK1",
+                  "label": "Mask 1"
+                },
+                {
+                  "value": "MASK2",
+                  "label": "Mask 2"
+                },
+                {
+                  "value": "MASK3",
+                  "label": "Mask 3"
+                },
+                {
+                  "value": "MASK4",
+                  "label": "Mask 4"
+                },
+                {
+                  "value": "MASK5",
+                  "label": "Mask 5"
+                },
+                {
+                  "value": "MASK6",
+                  "label": "Mask 6"
+                },
+                {
+                  "value": "MASK7",
+                  "label": "Mask 7"
+                }
+              ],
+              "templateInitial": "NOMASK",
+              "appliesWhen": {
+                "DualAddressMode": {
+                  "eq": "Enable"
+                }
+              }
+            },
+            "TripleAddressMode": {
+              "label": "Triple Address Acknowledged",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "Disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "Enable",
+                  "label": "Enable"
+                }
+              ],
+              "templateInitial": "Disable",
+              "appliesWhen": {
+                "DualAddressMode": {
+                  "eq": "Enable"
+                }
+              }
+            },
+            "OwnAddress3": {
+              "label": "Triple Slave Address",
+              "type": "integer",
+              "min": 0,
+              "max": 255,
+              "templateInitial": 0,
+              "format": "hex",
+              "appliesWhen": {
+                "DualAddressMode": {
+                  "eq": "Enable"
+                },
+                "TripleAddressMode": {
+                  "eq": "Enable"
+                }
+              }
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    }
+  }
+}

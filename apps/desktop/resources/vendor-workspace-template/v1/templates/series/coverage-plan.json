@@ -1,0 +1,11 @@
+{
+  "format": "mcu-vendor-coverage-plan/1",
+  "target": {
+    "domain": "mcu",
+    "vendor": "vendor",
+    "series": "SERIES"
+  },
+  "parts": [],
+  "items": [],
+  "coverageBaselineDigest": ""
+}

@@ -39,11 +39,12 @@ async function open(paths: ReturnType<typeof setup>, turns: FakeTurn[], tools: T
   features?: { skillCarryover?: boolean; skillPaths?: readonly string[]; skillPathsExclusive?: boolean }) {
   mkdirSync(paths.cwd, { recursive: true })
   const model = await createFakeModel(turns, compaction === undefined ? {} : { contextWindow: 32_768 }); models.push(model)
+  const grantedDigests = new Map(projectResourceFiles?.map(path => [path, createHash('sha256').update(readFileSync(path)).digest('hex')]))
   const handle = await openHostSession({ ...paths, sessionId: 'resources', runId: 'run', mode: 'coding',
     systemPrompt: 'Inspect real code.', modelRuntime: model.runtime, model: model.model,
     codingTools: () => tools, dynamicSuffix: ['Effective permission: read-only.'],
     ...(projectResourceFiles === undefined ? {} : { projectResourceGrants: () => projectResourceFiles.map(path => ({
-      path: relative(paths.cwd, path), sha256: createHash('sha256').update(readFileSync(path)).digest('hex'),
+      path: relative(paths.cwd, path), sha256: grantedDigests.get(path)!,
     })) }),
     ...(compaction === undefined ? {} : { compaction }),
     ...(features?.skillCarryover === undefined ? {} : { skillCarryover: features.skillCarryover }),
@@ -210,6 +211,35 @@ it('工具步骤撤权后，同一轮的下次请求不再看到旧目录或读�
   expect(request(model, 2)).not.toContain('REVOKED_BODY')
   expect(handle.messageHistory().find(row => row.message.role === 'toolResult' && row.message.toolCallId === 'load-after-revoke')?.message)
     .toMatchObject({ isError: true })
+})
+
+it('reads only the approved bytes of a project Skill reference', async () => {
+  const paths = setup()
+  const skillFile = join(paths.cwd, '.agents/skills/review/SKILL.md')
+  const reference = join(dirname(skillFile), 'references/check.md')
+  skill(skillFile, 'review', 'Review the project')
+  file(reference, 'APPROVED_PROJECT_REFERENCE')
+  file(join(dirname(reference), 'unapproved.md'), 'UNAPPROVED_PROJECT_REFERENCE')
+  const replace: ToolDefinition = { ...noop, async execute() {
+    file(reference, 'CHANGED_PROJECT_REFERENCE')
+    return { content: [], details: {} }
+  } }
+  const read = (id: string, path: string) => ({
+    toolCalls: [{ id, name: 'read_skill', arguments: { name: 'review', path } }],
+  })
+  const { handle } = await open(paths, [
+    read('approved', 'references/check.md'),
+    read('unapproved', 'references/unapproved.md'),
+    { toolCalls: [{ id: 'replace', name: 'read_file', arguments: {} }] },
+    read('changed', 'references/check.md'),
+    { text: 'done' },
+  ], [replace], [skillFile, reference])
+  await handle.session.prompt('Review the project references')
+  const result = (id: string) => handle.messageHistory().find(row =>
+    row.message.role === 'toolResult' && row.message.toolCallId === id)?.message
+  expect(JSON.stringify(result('approved'))).toContain('APPROVED_PROJECT_REFERENCE')
+  expect(result('unapproved')).toMatchObject({ isError: true })
+  expect(result('changed')).toMatchObject({ isError: true })
 })
 
 it('loads a global Skill and its reference through real tool calls without allowing traversal or explicit-only invocation', async () => {

@@ -1,0 +1,152 @@
+{
+  "ipType": "I2C",
+  "profiles": {
+    "2.0": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "Mode": {
+              "label": "Mode",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "I2C",
+                  "label": "I2C",
+                  "signals": [
+                    "SCL",
+                    "SDA"
+                  ]
+                }
+              ],
+              "role": "mode",
+              "templateInitial": "disable"
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "parameters": {
+            "I2CSpeedMode": {
+              "label": "I2C Speed Mode",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "StandardMode",
+                  "label": "Standard Mode"
+                },
+                {
+                  "value": "FastMode",
+                  "label": "Fast Mode"
+                }
+              ]
+            },
+            "ClockSpeed": {
+              "label": "I2C Speed Frequency(Hz)",
+              "type": "integer",
+              "min": 0,
+              "max": 1000000,
+              "templateInitial": 100000
+            },
+            "DutyCycle": {
+              "label": "Duty Cycle",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "2",
+                  "label": "Tlow/Thigh=2"
+                },
+                {
+                  "value": "16_9",
+                  "label": "Tlow/Thigh=16/9"
+                }
+              ],
+              "templateInitial": "2",
+              "appliesWhen": {
+                "I2CSpeedMode": {
+                  "eq": "FastMode"
+                }
+              }
+            },
+            "DataHoldTimeSel": {
+              "label": "Data Hold Time Selection",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "Hardware",
+                  "label": "Hardware"
+                },
+                {
+                  "value": "Software",
+                  "label": "Software"
+                }
+              ],
+              "templateInitial": "Hardware"
+            },
+            "GeneralCallMode": {
+              "label": "General Call Address Detection",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "Enable",
+                  "label": "Enable"
+                },
+                {
+                  "value": "Disable",
+                  "label": "Disable"
+                }
+              ],
+              "templateInitial": "Disable"
+            },
+            "NoStretchMode": {
+              "label": "Clock No Stretch Mode",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "Disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "Enable",
+                  "label": "Enable"
+                }
+              ],
+              "templateInitial": "Disable"
+            },
+            "OwnAddress1": {
+              "label": "Primary Slave Address",
+              "type": "integer",
+              "min": 0,
+              "max": 255,
+              "templateInitial": 160,
+              "format": "hex"
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    }
+  }
+}

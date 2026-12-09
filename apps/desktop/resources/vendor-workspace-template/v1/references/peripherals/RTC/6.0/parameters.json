@@ -1,0 +1,120 @@
+{
+  "ipType": "RTC",
+  "profiles": {
+    "6.0": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "Activated": {
+              "label": "Activated",
+              "type": "boolean",
+              "templateInitial": false
+            },
+            "ActivateCalendar": {
+              "label": "Activate Calendar",
+              "type": "boolean",
+              "templateInitial": false
+            },
+            "ActivateTamper": {
+              "label": "Activate Tamper",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "TAMPER"
+              ]
+            },
+            "OutputSelection": {
+              "label": "Output Selection",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "No output on the TAMPER pin"
+                },
+                {
+                  "value": "calibclock",
+                  "label": "RTC clock with a frequency divided by 64 on the TAMPER pin",
+                  "signals": [
+                    "TAMPER"
+                  ]
+                },
+                {
+                  "value": "alarm",
+                  "label": "Alarm pulse signal on the TAMPER pin",
+                  "signals": [
+                    "TAMPER"
+                  ]
+                },
+                {
+                  "value": "second",
+                  "label": "Second pulse signal on the TAMPER pin",
+                  "signals": [
+                    "TAMPER"
+                  ]
+                }
+              ],
+              "role": "signal-add",
+              "templateInitial": "disable",
+              "appliesWhen": {
+                "ActivateCalendar": {
+                  "eq": true
+                }
+              }
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "parameters": {},
+          "groups": {
+            "General": {
+              "label": "General",
+              "parameters": {
+                "AsynchronousPredividerValue": {
+                  "label": "Asynchronous Predivider Value",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 1048575,
+                  "templateInitial": 32767
+                }
+              }
+            },
+            "CalendarTimeConfiguration": {
+              "label": "Calendar Time Configuration",
+              "parameters": {}
+            },
+            "AlarmConfiguration": {
+              "label": "Alarm Configuration",
+              "parameters": {}
+            },
+            "TamperConfiguration": {
+              "label": "Tamper Configuration",
+              "parameters": {}
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    }
+  }
+}

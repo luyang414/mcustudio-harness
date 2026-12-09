@@ -1,0 +1,31 @@
+{
+  "ipType": "I2C",
+  "version": "2.0",
+  "sources": [
+    {
+      "path": "v3/ips/I2C/ui/2.0.cjs",
+      "sha256": "7d68e52e7e6026f95fa6cd95450349cd4abb23273cb9df9d2dfdb49e99883448"
+    }
+  ],
+  "gaps": [
+    {
+      "profile": "2.0",
+      "field": "Parameter.I2CSpeedMode",
+      "reason": "initial_value_requires_review"
+    }
+  ],
+  "differences": {
+    "added": [],
+    "removed": [
+      "Parameter.AddressingMode",
+      "Parameter.DualAddressMode",
+      "Parameter.OwnAddress2",
+      "Parameter.OwnAddress2Masks"
+    ],
+    "changed": [
+      "Parameter.ClockSpeed",
+      "Parameter.GeneralCallMode",
+      "Parameter.OwnAddress1"
+    ]
+  }
+}

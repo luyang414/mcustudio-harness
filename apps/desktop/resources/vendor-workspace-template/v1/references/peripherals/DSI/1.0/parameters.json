@@ -1,0 +1,64 @@
+{
+  "ipType": "DSI",
+  "profiles": {
+    "1.0": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "Mode": {
+              "label": "Mode",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "enable",
+                  "label": "Enable",
+                  "signals": [
+                    "CKP",
+                    "CKN",
+                    "D0P",
+                    "D0N",
+                    "D1P",
+                    "D1N",
+                    "D2P",
+                    "D2N",
+                    "D3P",
+                    "D3N"
+                  ]
+                }
+              ],
+              "role": "mode",
+              "templateInitial": "disable"
+            }
+          }
+        },
+        "Parameter": {
+          "parameters": {}
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    }
+  }
+}

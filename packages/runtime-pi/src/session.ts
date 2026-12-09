@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
-import { join, resolve } from 'node:path'
+import { join, relative, resolve } from 'node:path'
 import {
   createAgentSession,
   DefaultResourceLoader,
@@ -97,10 +97,11 @@ export interface HostSessionSpec {
   skillPathsExclusive?: boolean
   /**
    * Skill roots whose entries win over approved project Skills with the same
-   * name. The bundled vendor production Skill uses this so an authorized
-   * project copy cannot silently change the preset workflow.
+   * name unless the host has selected a project Skill for that name.
    */
   skillOverridePaths?: readonly string[]
+  /** Exact workspace entries required for host-selected Skill names. */
+  projectSkillOverrides?: Readonly<Record<string, string>>
   modelRuntime: NonNullable<CreateAgentSessionOptions['modelRuntime']>
   model: NonNullable<CreateAgentSessionOptions['model']>
   /** Coding 模式使用独立工具集；task 模式必须提供 handlers。 */
@@ -331,6 +332,12 @@ export async function openHostSession(spec: HostSessionSpec): Promise<HostSessio
       priorityPaths: spec.skillCatalogPriorityPaths ?? [], additionalPaths: spec.skillPaths ?? [],
       ...(spec.readManagedSkill === undefined ? {} : { readManagedSkill: spec.readManagedSkill }),
       ...(spec.readSessionSkill === undefined ? {} : { readSessionSkill: spec.readSessionSkill }),
+      ...(project === undefined ? {} : { readProjectSkillReference: (path: string, scope: string) => {
+        if (scope !== 'project' && !workspaceResource(path)) return undefined
+        const reference = project.read(path)
+        if (reference === undefined) throw new Error('Project Skill reference is unapproved or has changed. Review it and renew its grant.')
+        return reference.text
+      } }),
       ...(spec.agentStatus === undefined ? {} : { agentStatus: spec.agentStatus }),
     }) : undefined
   if (resources !== undefined) codingTools.push(...resources.tools)
@@ -446,7 +453,8 @@ export async function openHostSession(spec: HostSessionSpec): Promise<HostSessio
           return { ...orderedBase, skills: orderedBase.skills.filter(skill => roots.some(root => pathWithin(resolve(root), skill.filePath))) }
         }
         if (project === undefined) return compatibilitySkills(spec.cwd, resourceAgentDir, orderedBase, true)
-        const grantPaths = project.paths().filter(path => /[/\\](?:\.agents|\.pi|\.codex|\.claude)[/\\]skills[/\\]/iu.test(path))
+        const grantPaths = project.paths().filter(path => /[/\\](?:\.agents|\.pi|\.codex|\.claude)[/\\]skills[/\\]/iu.test(path)
+          && !/[/\\]skills[/\\][^/\\]+[/\\]references[/\\]/iu.test(path))
         const approved = loadSkills({ cwd: spec.cwd, agentDir: resourceAgentDir, skillPaths: grantPaths, includeDefaults: false })
         const projectSkills = approved.skills.map(skill => ({ ...skill, sourceInfo: { ...skill.sourceInfo, scope: 'project' as const } }))
         const candidates = compatibilitySkills(spec.cwd, resourceAgentDir, {
@@ -461,6 +469,9 @@ export async function openHostSession(spec: HostSessionSpec): Promise<HostSessio
         }, false)
         const names = new Set<string>()
         return { ...candidates, skills: candidates.skills.filter(skill => {
+          const selected = Object.hasOwn(spec.projectSkillOverrides ?? {}, skill.name) ? spec.projectSkillOverrides?.[skill.name] : undefined
+          if (selected !== undefined && (skill.sourceInfo.scope !== 'project'
+            || relative(resolve(spec.cwd, selected), skill.filePath) !== '')) return false
           if (!allowedSkill(skill.filePath, skill.sourceInfo.scope) || names.has(skill.name)) return false
           names.add(skill.name)
           return true

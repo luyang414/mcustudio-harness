@@ -1,0 +1,10 @@
+{
+  "format": "mcu-vendor-coverage-baseline/1",
+  "target": {
+    "domain": "mcu",
+    "vendor": "vendor",
+    "series": "SERIES"
+  },
+  "parts": [],
+  "items": []
+}

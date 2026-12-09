@@ -1,0 +1,130 @@
+{
+  "ipType": "CTC",
+  "profiles": {
+    "1.0": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {}
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "parameters": {
+            "AutoTrim": {
+              "label": "Auto Trim",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "Disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "Enable",
+                  "label": "Enable"
+                }
+              ],
+              "templateInitial": "Disable"
+            },
+            "ClockDivision": {
+              "label": "Clock Division",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "DIV1",
+                  "label": "/1"
+                },
+                {
+                  "value": "DIV2",
+                  "label": "/2"
+                },
+                {
+                  "value": "DIV4",
+                  "label": "/4"
+                },
+                {
+                  "value": "DIV8",
+                  "label": "/8"
+                },
+                {
+                  "value": "DIV16",
+                  "label": "/16"
+                },
+                {
+                  "value": "DIV32",
+                  "label": "/32"
+                },
+                {
+                  "value": "DIV64",
+                  "label": "/64"
+                },
+                {
+                  "value": "DIV128",
+                  "label": "/128"
+                }
+              ],
+              "templateInitial": "DIV8"
+            },
+            "ClockPolarity": {
+              "label": "Clock Polarity",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "Rising",
+                  "label": "Rising"
+                },
+                {
+                  "value": "Falling",
+                  "label": "Falling"
+                }
+              ],
+              "templateInitial": "Rising"
+            },
+            "ReloadValue": {
+              "label": "Reload Value",
+              "type": "integer",
+              "min": 0,
+              "max": 65535,
+              "templateInitial": 1464
+            },
+            "LimitValue": {
+              "label": "Limit Value",
+              "type": "integer",
+              "min": 0,
+              "max": 255,
+              "templateInitial": 1
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      },
+      "hints": [
+        {
+          "scope": "CTC",
+          "text": "当前查询未覆盖这些字段的条件或范围。请按实际使用模式，核对包内参考手册、SDK 头文件和对应例程：MODE.ClockSource",
+          "basis": [
+            "参考手册 CTC 章节",
+            "SDK CTC 头文件和例程"
+          ]
+        }
+      ]
+    }
+  }
+}

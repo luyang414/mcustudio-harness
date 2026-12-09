@@ -1,0 +1,484 @@
+{
+  "ipType": "DCMI",
+  "profiles": {
+    "1.0": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "Mode": {
+              "label": "Mode",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "Slave_8_bits_Embedded_Synchro",
+                  "label": "Slave 8 bits Embedded Synchro",
+                  "signals": [
+                    "D0",
+                    "D1",
+                    "D2",
+                    "D3",
+                    "D4",
+                    "D5",
+                    "D6",
+                    "D7",
+                    "PIXCLK"
+                  ]
+                },
+                {
+                  "value": "Slave_8_bits_External_Synchro",
+                  "label": "Slave 8 bits External Synchro",
+                  "signals": [
+                    "D0",
+                    "D1",
+                    "D2",
+                    "D3",
+                    "D4",
+                    "D5",
+                    "D6",
+                    "D7",
+                    "HSYNC",
+                    "PIXCLK",
+                    "VSYNC"
+                  ]
+                },
+                {
+                  "value": "Slave_10_bits_External_Synchro",
+                  "label": "Slave 10 bits External Synchro",
+                  "signals": [
+                    "D0",
+                    "D1",
+                    "D2",
+                    "D3",
+                    "D4",
+                    "D5",
+                    "D6",
+                    "D7",
+                    "D8",
+                    "D9",
+                    "HSYNC",
+                    "PIXCLK",
+                    "VSYNC"
+                  ]
+                },
+                {
+                  "value": "Slave_12_bits_External_Synchro",
+                  "label": "Slave 12 bits External Synchro",
+                  "signals": [
+                    "D0",
+                    "D1",
+                    "D2",
+                    "D3",
+                    "D4",
+                    "D5",
+                    "D6",
+                    "D7",
+                    "D8",
+                    "D9",
+                    "D10",
+                    "D11",
+                    "HSYNC",
+                    "PIXCLK",
+                    "VSYNC"
+                  ]
+                }
+              ],
+              "role": "mode",
+              "templateInitial": "disable"
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "parameters": {
+            "PCKPolarity": {
+              "label": "Pixel clock polarity",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "FALLING",
+                  "label": "Active on Falling edge"
+                },
+                {
+                  "value": "RISING",
+                  "label": "Active on Rising edge"
+                }
+              ],
+              "templateInitial": "FALLING"
+            },
+            "VSPolarity": {
+              "label": "Vertical synchronization polarity",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "LOW",
+                  "label": "Active Low"
+                },
+                {
+                  "value": "HIGH",
+                  "label": "Active High"
+                }
+              ],
+              "templateInitial": "LOW",
+              "appliesWhen": {
+                "Mode": {
+                  "notIn": [
+                    "Slave_8_bits_Embedded_Synchro"
+                  ]
+                }
+              }
+            },
+            "HSPolarity": {
+              "label": "Horizontal synchronization polarity",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "LOW",
+                  "label": "Active Low"
+                },
+                {
+                  "value": "HIGH",
+                  "label": "Active High"
+                }
+              ],
+              "templateInitial": "LOW",
+              "appliesWhen": {
+                "Mode": {
+                  "notIn": [
+                    "Slave_8_bits_Embedded_Synchro"
+                  ]
+                }
+              }
+            },
+            "JPEGMode": {
+              "label": "JPEG mode",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "DISABLE",
+                  "label": "Disable"
+                },
+                {
+                  "value": "ENABLE",
+                  "label": "Enable"
+                }
+              ],
+              "templateInitial": "DISABLE",
+              "appliesWhen": {
+                "Mode": {
+                  "notIn": [
+                    "Slave_8_bits_Embedded_Synchro"
+                  ]
+                }
+              }
+            },
+            "InputFormat": {
+              "label": "Input format",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "RGB565",
+                  "label": "RGB565"
+                },
+                {
+                  "value": "JPEG",
+                  "label": "JPEG"
+                },
+                {
+                  "value": "YUYV422",
+                  "label": "YUYV422"
+                },
+                {
+                  "value": "RAW",
+                  "label": "RAW"
+                }
+              ],
+              "templateInitial": "RGB565"
+            },
+            "PixelFormat": {
+              "label": "Pixel format",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "YUV422_YUYV",
+                  "label": "YUYV"
+                },
+                {
+                  "value": "YUV422_YVYU",
+                  "label": "YVYU"
+                },
+                {
+                  "value": "YUV422_UYVY",
+                  "label": "UYVY"
+                },
+                {
+                  "value": "YUV422_VYUY",
+                  "label": "VYUY"
+                }
+              ],
+              "templateInitial": "YUV422_YUYV",
+              "appliesWhen": {
+                "InputFormat": {
+                  "eq": "YUYV422"
+                }
+              }
+            },
+            "InterleavedPlanar": {
+              "label": "Storage format",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "INTERLEAVED",
+                  "label": "Interleaved"
+                },
+                {
+                  "value": "PLANAR",
+                  "label": "Planar"
+                }
+              ],
+              "templateInitial": "INTERLEAVED",
+              "appliesWhen": {
+                "InputFormat": {
+                  "eq": "YUYV422"
+                }
+              }
+            },
+            "YuvMode": {
+              "label": "YUV mode",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "YUV422",
+                  "label": "YUV422"
+                },
+                {
+                  "value": "YUV420",
+                  "label": "YUV420"
+                }
+              ],
+              "templateInitial": "YUV422",
+              "appliesWhen": {
+                "InputFormat": {
+                  "eq": "YUYV422"
+                },
+                "InterleavedPlanar": {
+                  "eq": "PLANAR"
+                }
+              }
+            },
+            "FrameStartCode": {
+              "label": "Frame Start Code",
+              "type": "integer",
+              "min": 0,
+              "max": 255,
+              "templateInitial": 0,
+              "appliesWhen": {
+                "Mode": {
+                  "eq": "Slave_8_bits_Embedded_Synchro"
+                }
+              }
+            },
+            "FrameEndCode": {
+              "label": "Frame End Code",
+              "type": "integer",
+              "min": 0,
+              "max": 255,
+              "templateInitial": 0,
+              "appliesWhen": {
+                "Mode": {
+                  "eq": "Slave_8_bits_Embedded_Synchro"
+                }
+              }
+            },
+            "LineStartCode": {
+              "label": "Line Start Code",
+              "type": "integer",
+              "min": 0,
+              "max": 255,
+              "templateInitial": 0,
+              "appliesWhen": {
+                "Mode": {
+                  "eq": "Slave_8_bits_Embedded_Synchro"
+                }
+              }
+            },
+            "LineEndCode": {
+              "label": "Line End Code",
+              "type": "integer",
+              "min": 0,
+              "max": 255,
+              "templateInitial": 0,
+              "appliesWhen": {
+                "Mode": {
+                  "eq": "Slave_8_bits_Embedded_Synchro"
+                }
+              }
+            },
+            "Timeout": {
+              "label": "Timeout",
+              "type": "integer",
+              "min": 0,
+              "max": 255,
+              "templateInitial": 0,
+              "appliesWhen": {
+                "Mode": {
+                  "eq": "Slave_8_bits_Embedded_Synchro"
+                }
+              }
+            }
+          },
+          "groups": {
+            "WindowConfig": {
+              "label": "Window Configuration",
+              "parameters": {
+                "CropEnable": {
+                  "label": "Crop Enable",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "DISABLE",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "ENABLE",
+                      "label": "Enable"
+                    }
+                  ],
+                  "templateInitial": "DISABLE",
+                  "appliesWhen": {
+                    "Mode": {
+                      "notIn": [
+                        "disable"
+                      ]
+                    }
+                  }
+                },
+                "HorizontalTotal": {
+                  "label": "Horizontal Total",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 65535,
+                  "templateInitial": 480,
+                  "appliesWhen": {
+                    "Mode": {
+                      "notIn": [
+                        "disable"
+                      ]
+                    }
+                  }
+                },
+                "VerticalTotal": {
+                  "label": "Vertical Total (0-65535)",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 65535,
+                  "templateInitial": 320,
+                  "appliesWhen": {
+                    "Mode": {
+                      "notIn": [
+                        "disable"
+                      ]
+                    }
+                  }
+                },
+                "HorizontalStart": {
+                  "label": "Horizontal Start (0-65535)",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 65535,
+                  "templateInitial": 0,
+                  "appliesWhen": {
+                    "Mode": {
+                      "notIn": [
+                        "disable"
+                      ]
+                    }
+                  }
+                },
+                "VerticalStart": {
+                  "label": "Vertical Start (0-65535)",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 65535,
+                  "templateInitial": 0,
+                  "appliesWhen": {
+                    "Mode": {
+                      "notIn": [
+                        "disable"
+                      ]
+                    }
+                  }
+                },
+                "FrameWidth": {
+                  "label": "Frame width",
+                  "type": "integer",
+                  "min": 1,
+                  "max": 4095,
+                  "templateInitial": 480,
+                  "appliesWhen": {
+                    "Mode": {
+                      "notIn": [
+                        "disable"
+                      ]
+                    }
+                  }
+                },
+                "FrameHeight": {
+                  "label": "Frame height",
+                  "type": "integer",
+                  "min": 1,
+                  "max": 4095,
+                  "templateInitial": 320,
+                  "appliesWhen": {
+                    "Mode": {
+                      "notIn": [
+                        "disable"
+                      ]
+                    }
+                  }
+                },
+                "Lcr": {
+                  "label": "LCR",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 255,
+                  "templateInitial": 0,
+                  "appliesWhen": {
+                    "Mode": {
+                      "notIn": [
+                        "disable"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    }
+  }
+}

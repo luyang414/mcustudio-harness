@@ -1,0 +1,270 @@
+{
+  "ipType": "EPWM",
+  "profiles": {
+    "3.0": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "Unit1": {
+              "label": "EPWM1",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "both",
+                  "label": "PWMA + PWMB",
+                  "signals": [
+                    "=EPWM1_PWMA",
+                    "=EPWM1_PWMB"
+                  ]
+                },
+                {
+                  "value": "only_a",
+                  "label": "PWMA only",
+                  "signals": [
+                    "=EPWM1_PWMA"
+                  ]
+                },
+                {
+                  "value": "only_b",
+                  "label": "PWMB only",
+                  "signals": [
+                    "=EPWM1_PWMB"
+                  ]
+                },
+                {
+                  "value": "no_output",
+                  "label": "No Output (sync / ADC trigger only)"
+                }
+              ],
+              "role": "signal-add",
+              "templateInitial": "disable"
+            },
+            "Unit2": {
+              "label": "EPWM2",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "both",
+                  "label": "PWMA + PWMB",
+                  "signals": [
+                    "=EPWM2_PWMA",
+                    "=EPWM2_PWMB"
+                  ]
+                },
+                {
+                  "value": "only_a",
+                  "label": "PWMA only",
+                  "signals": [
+                    "=EPWM2_PWMA"
+                  ]
+                },
+                {
+                  "value": "only_b",
+                  "label": "PWMB only",
+                  "signals": [
+                    "=EPWM2_PWMB"
+                  ]
+                },
+                {
+                  "value": "no_output",
+                  "label": "No Output (sync / ADC trigger only)"
+                }
+              ],
+              "role": "signal-add",
+              "templateInitial": "disable"
+            },
+            "Unit3": {
+              "label": "EPWM3",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "both",
+                  "label": "PWMA + PWMB",
+                  "signals": [
+                    "=EPWM3_PWMA",
+                    "=EPWM3_PWMB"
+                  ]
+                },
+                {
+                  "value": "only_a",
+                  "label": "PWMA only",
+                  "signals": [
+                    "=EPWM3_PWMA"
+                  ]
+                },
+                {
+                  "value": "only_b",
+                  "label": "PWMB only",
+                  "signals": [
+                    "=EPWM3_PWMB"
+                  ]
+                },
+                {
+                  "value": "no_output",
+                  "label": "No Output (sync / ADC trigger only)"
+                }
+              ],
+              "role": "signal-add",
+              "templateInitial": "disable"
+            },
+            "Unit4": {
+              "label": "EPWM4",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "both",
+                  "label": "PWMA + PWMB",
+                  "signals": [
+                    "=EPWM4_PWMA",
+                    "=EPWM4_PWMB"
+                  ]
+                },
+                {
+                  "value": "only_a",
+                  "label": "PWMA only",
+                  "signals": [
+                    "=EPWM4_PWMA"
+                  ]
+                },
+                {
+                  "value": "only_b",
+                  "label": "PWMB only",
+                  "signals": [
+                    "=EPWM4_PWMB"
+                  ]
+                },
+                {
+                  "value": "no_output",
+                  "label": "No Output (sync / ADC trigger only)"
+                }
+              ],
+              "role": "signal-add",
+              "templateInitial": "disable"
+            },
+            "Unit5": {
+              "label": "EPWM5",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "both",
+                  "label": "PWMA + PWMB",
+                  "signals": [
+                    "=EPWM5_PWMA",
+                    "=EPWM5_PWMB"
+                  ]
+                },
+                {
+                  "value": "only_a",
+                  "label": "PWMA only",
+                  "signals": [
+                    "=EPWM5_PWMA"
+                  ]
+                },
+                {
+                  "value": "only_b",
+                  "label": "PWMB only",
+                  "signals": [
+                    "=EPWM5_PWMB"
+                  ]
+                },
+                {
+                  "value": "no_output",
+                  "label": "No Output (sync / ADC trigger only)"
+                }
+              ],
+              "role": "signal-add",
+              "templateInitial": "disable"
+            },
+            "Unit6": {
+              "label": "EPWM6",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "both",
+                  "label": "PWMA + PWMB",
+                  "signals": [
+                    "=EPWM6_PWMA",
+                    "=EPWM6_PWMB"
+                  ]
+                },
+                {
+                  "value": "only_a",
+                  "label": "PWMA only",
+                  "signals": [
+                    "=EPWM6_PWMA"
+                  ]
+                },
+                {
+                  "value": "only_b",
+                  "label": "PWMB only",
+                  "signals": [
+                    "=EPWM6_PWMB"
+                  ]
+                },
+                {
+                  "value": "no_output",
+                  "label": "No Output (sync / ADC trigger only)"
+                }
+              ],
+              "role": "signal-add",
+              "templateInitial": "disable"
+            }
+          },
+          "groups": {
+            "XbarPins": {
+              "label": "INPUT X-BAR (EPWMC · shared by all units)",
+              "parameters": {}
+            }
+          }
+        },
+        "Parameter": {
+          "parameters": {}
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    }
+  }
+}

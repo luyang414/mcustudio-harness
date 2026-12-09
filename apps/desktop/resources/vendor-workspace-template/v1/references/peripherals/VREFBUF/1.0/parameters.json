@@ -1,0 +1,79 @@
+{
+  "ipType": "VREFBUF",
+  "profiles": {
+    "1.0": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "Activated": {
+              "label": "Activated",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "OUT"
+              ]
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "parameters": {
+            "VoltageScale": {
+              "label": "Voltage Scale",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "vrefbuf1p024v",
+                  "label": "1.024V"
+                },
+                {
+                  "value": "vrefbuf2p048v",
+                  "label": "2.048V"
+                },
+                {
+                  "value": "vrefbuf2p5v",
+                  "label": "2.5V"
+                },
+                {
+                  "value": "vrefbuf2p9v",
+                  "label": "2.9V"
+                },
+                {
+                  "value": "vrefbuf4p096v",
+                  "label": "4.096V"
+                }
+              ],
+              "templateInitial": "vrefbuf2p5v",
+              "appliesWhen": {
+                "Activated": {
+                  "eq": true
+                }
+              }
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    }
+  }
+}

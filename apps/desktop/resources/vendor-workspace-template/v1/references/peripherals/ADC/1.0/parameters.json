@@ -1,0 +1,416 @@
+{
+  "ipType": "ADC",
+  "profiles": {
+    "1.0": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "IN0": {
+              "type": "boolean",
+              "label": "IN0",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signalGroup": "Channel",
+              "maxSelected": 1,
+              "signals": [
+                "IN0"
+              ]
+            },
+            "IN1": {
+              "type": "boolean",
+              "label": "IN1",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signalGroup": "Channel",
+              "maxSelected": 1,
+              "signals": [
+                "IN1"
+              ]
+            },
+            "IN2": {
+              "type": "boolean",
+              "label": "IN2",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signalGroup": "Channel",
+              "maxSelected": 1,
+              "signals": [
+                "IN2"
+              ]
+            },
+            "IN3": {
+              "type": "boolean",
+              "label": "IN3",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signalGroup": "Channel",
+              "maxSelected": 1,
+              "signals": [
+                "IN3"
+              ]
+            },
+            "IN4": {
+              "type": "boolean",
+              "label": "IN4",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signalGroup": "Channel",
+              "maxSelected": 1,
+              "signals": [
+                "IN4"
+              ]
+            },
+            "IN5": {
+              "type": "boolean",
+              "label": "IN5",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signalGroup": "Channel",
+              "maxSelected": 1,
+              "signals": [
+                "IN5"
+              ]
+            },
+            "IN6": {
+              "type": "boolean",
+              "label": "IN6",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signalGroup": "Channel",
+              "maxSelected": 1,
+              "signals": [
+                "IN6"
+              ]
+            },
+            "IN7": {
+              "type": "boolean",
+              "label": "IN7",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signalGroup": "Channel",
+              "maxSelected": 1,
+              "signals": [
+                "IN7"
+              ]
+            },
+            "IN8": {
+              "type": "boolean",
+              "label": "IN8",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signalGroup": "Channel",
+              "maxSelected": 1,
+              "signals": [
+                "IN8"
+              ]
+            },
+            "IN9": {
+              "type": "boolean",
+              "label": "IN9",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signalGroup": "Channel",
+              "maxSelected": 1,
+              "signals": [
+                "IN9"
+              ]
+            },
+            "IN10": {
+              "type": "boolean",
+              "label": "IN10",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signalGroup": "Channel",
+              "maxSelected": 1,
+              "signals": [
+                "IN10"
+              ]
+            },
+            "IN11": {
+              "type": "boolean",
+              "label": "IN11",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signalGroup": "Channel",
+              "maxSelected": 1,
+              "signals": [
+                "IN11"
+              ]
+            },
+            "IN12": {
+              "type": "boolean",
+              "label": "IN12",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signalGroup": "Channel",
+              "maxSelected": 1,
+              "signals": [
+                "IN12"
+              ]
+            },
+            "IN13": {
+              "type": "boolean",
+              "label": "IN13",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signalGroup": "Channel",
+              "maxSelected": 1,
+              "signals": [
+                "IN13"
+              ]
+            },
+            "IN14": {
+              "type": "boolean",
+              "label": "IN14",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signalGroup": "Channel",
+              "maxSelected": 1,
+              "signals": [
+                "IN14"
+              ]
+            },
+            "IN15": {
+              "type": "boolean",
+              "label": "IN15",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signalGroup": "Channel",
+              "maxSelected": 1,
+              "signals": [
+                "IN15"
+              ]
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "groups": {
+            "ADCSettings": {
+              "label": "ADC Settings",
+              "parameters": {
+                "VrefBuffer": {
+                  "type": "enum",
+                  "label": "Vref Buffer",
+                  "templateInitial": "vcca",
+                  "options": [
+                    {
+                      "value": "vcca",
+                      "label": "VCCA"
+                    },
+                    {
+                      "value": "vrefbuf1p5v",
+                      "label": "1.5V"
+                    },
+                    {
+                      "value": "vrefbuf2p048v",
+                      "label": "2.048V"
+                    },
+                    {
+                      "value": "vrefbuf2p5v",
+                      "label": "2.5V"
+                    }
+                  ]
+                },
+                "DataAlign": {
+                  "type": "enum",
+                  "label": "Data Alignment",
+                  "templateInitial": "right",
+                  "options": [
+                    {
+                      "value": "right",
+                      "label": "Right alignment"
+                    },
+                    {
+                      "value": "left",
+                      "label": "Left alignment"
+                    }
+                  ]
+                },
+                "Resolution": {
+                  "type": "enum",
+                  "label": "Resolution",
+                  "templateInitial": "bit12",
+                  "options": [
+                    {
+                      "value": "bit12",
+                      "label": "12 bits"
+                    },
+                    {
+                      "value": "bit10",
+                      "label": "10 bits"
+                    },
+                    {
+                      "value": "bit8",
+                      "label": "8 bits"
+                    },
+                    {
+                      "value": "bit6",
+                      "label": "6 bits"
+                    }
+                  ]
+                }
+              }
+            },
+            "ADCRegularConversionMode": {
+              "label": "ADC Regular Conversion Mode",
+              "parameters": {
+                "RegularSamplingTime1": {
+                  "type": "enum",
+                  "label": "Sampling Time",
+                  "templateInitial": "cycles35",
+                  "options": [
+                    {
+                      "value": "cycles35",
+                      "label": "3.5 Cycles"
+                    },
+                    {
+                      "value": "cycles55",
+                      "label": "5.5 Cycles"
+                    },
+                    {
+                      "value": "cycles75",
+                      "label": "7.5 Cycles"
+                    },
+                    {
+                      "value": "cycles135",
+                      "label": "13.5 Cycles"
+                    },
+                    {
+                      "value": "cycles285",
+                      "label": "28.5 Cycles"
+                    },
+                    {
+                      "value": "cycles415",
+                      "label": "41.5 Cycles"
+                    },
+                    {
+                      "value": "cycles1345",
+                      "label": "134.5 Cycles"
+                    },
+                    {
+                      "value": "cycles2395",
+                      "label": "239.5 Cycles"
+                    }
+                  ]
+                }
+              }
+            },
+            "WatchDog": {
+              "label": "ADC WatchDog",
+              "parameters": {
+                "EnableWatchDog": {
+                  "type": "boolean",
+                  "label": "Enable Analog WatchDog Mode",
+                  "templateInitial": false
+                },
+                "WatchdogMode": {
+                  "type": "enum",
+                  "label": "Watchdog Mode",
+                  "appliesWhen": {
+                    "EnableWatchDog": {
+                      "eq": true
+                    }
+                  },
+                  "templateInitial": "single_regular_channel",
+                  "options": [
+                    {
+                      "value": "single_regular_channel",
+                      "label": "Single regular channel"
+                    },
+                    {
+                      "value": "all_regular_channels",
+                      "label": "All regular channels"
+                    }
+                  ]
+                },
+                "HighThreshold": {
+                  "type": "integer",
+                  "label": "High Threshold",
+                  "templateInitial": 4095,
+                  "min": 0,
+                  "max": 4095,
+                  "appliesWhen": {
+                    "EnableWatchDog": {
+                      "eq": true
+                    }
+                  }
+                },
+                "LowThreshold": {
+                  "type": "integer",
+                  "label": "Low Threshold",
+                  "templateInitial": 0,
+                  "min": 0,
+                  "max": 4095,
+                  "appliesWhen": {
+                    "EnableWatchDog": {
+                      "eq": true
+                    }
+                  }
+                },
+                "InterruptMode": {
+                  "type": "enum",
+                  "label": "Interrupt Mode",
+                  "templateInitial": "disable",
+                  "options": [
+                    {
+                      "value": "disable",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "enable",
+                      "label": "Enable"
+                    }
+                  ],
+                  "appliesWhen": {
+                    "EnableWatchDog": {
+                      "eq": true
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      },
+      "hints": [
+        {
+          "scope": "MODE",
+          "text": "当前查询验证规则组单通道配置。使用多通道扫描时，按参考手册的规则序列及工程 SDK 例程核对通道顺序、NbrOfConversion 和各 rank 的采样时间。",
+          "basis": [
+            "参考手册 ADC 规则序列",
+            "SDK ADC_ChannelConfTypeDef / HAL_ADC_ConfigChannel"
+          ]
+        },
+        {
+          "scope": "WatchDog",
+          "text": "AnalogWatchDogChannel 必须来自实际规则序列；单通道模式指向当前 INx，全部规则通道模式不指定单通道，具体以工程配置和 SDK 校验为准。",
+          "basis": [
+            "参考手册 ADC 看门狗",
+            "SDK ADC_AnalogWatchdog 例程"
+          ]
+        }
+      ]
+    }
+  }
+}

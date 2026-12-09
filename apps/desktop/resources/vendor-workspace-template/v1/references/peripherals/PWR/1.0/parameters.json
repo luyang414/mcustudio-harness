@@ -1,0 +1,733 @@
+{
+  "ipType": "PWR",
+  "profiles": {
+    "1.0": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "Activated": {
+              "label": "Activated",
+              "type": "boolean",
+              "templateInitial": false
+            },
+            "PVD_Enabled": {
+              "label": "PVD Enabled",
+              "type": "boolean",
+              "templateInitial": false
+            }
+          },
+          "groups": {
+            "WakeUp": {
+              "label": "Wake-Up Pins",
+              "parameters": {
+                "WAKEUP1": {
+                  "label": "WAKEUP1 (PA0)",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "disable",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "High",
+                      "label": "High level",
+                      "signals": [
+                        "WAKEUP1"
+                      ]
+                    },
+                    {
+                      "value": "Low",
+                      "label": "Low level",
+                      "signals": [
+                        "WAKEUP1"
+                      ]
+                    },
+                    {
+                      "value": "HighLow",
+                      "label": "High/Low edge",
+                      "signals": [
+                        "WAKEUP1"
+                      ]
+                    }
+                  ],
+                  "role": "signal-add",
+                  "templateInitial": "disable"
+                },
+                "WAKEUP2": {
+                  "label": "WAKEUP2 (PA1)",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "disable",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "High",
+                      "label": "High level",
+                      "signals": [
+                        "WAKEUP2"
+                      ]
+                    },
+                    {
+                      "value": "Low",
+                      "label": "Low level",
+                      "signals": [
+                        "WAKEUP2"
+                      ]
+                    },
+                    {
+                      "value": "HighLow",
+                      "label": "High/Low edge",
+                      "signals": [
+                        "WAKEUP2"
+                      ]
+                    }
+                  ],
+                  "role": "signal-add",
+                  "templateInitial": "disable"
+                },
+                "WAKEUP3": {
+                  "label": "WAKEUP3 (PA2)",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "disable",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "High",
+                      "label": "High level",
+                      "signals": [
+                        "WAKEUP3"
+                      ]
+                    },
+                    {
+                      "value": "Low",
+                      "label": "Low level",
+                      "signals": [
+                        "WAKEUP3"
+                      ]
+                    },
+                    {
+                      "value": "HighLow",
+                      "label": "High/Low edge",
+                      "signals": [
+                        "WAKEUP3"
+                      ]
+                    }
+                  ],
+                  "role": "signal-add",
+                  "templateInitial": "disable"
+                },
+                "WAKEUP4": {
+                  "label": "WAKEUP4 (PE0)",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "disable",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "High",
+                      "label": "High level",
+                      "signals": [
+                        "WAKEUP4"
+                      ]
+                    },
+                    {
+                      "value": "Low",
+                      "label": "Low level",
+                      "signals": [
+                        "WAKEUP4"
+                      ]
+                    },
+                    {
+                      "value": "HighLow",
+                      "label": "High/Low edge",
+                      "signals": [
+                        "WAKEUP4"
+                      ]
+                    }
+                  ],
+                  "role": "signal-add",
+                  "templateInitial": "disable"
+                },
+                "WAKEUP5": {
+                  "label": "WAKEUP5 (PC13)",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "disable",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "High",
+                      "label": "High level",
+                      "signals": [
+                        "WAKEUP5"
+                      ]
+                    },
+                    {
+                      "value": "Low",
+                      "label": "Low level",
+                      "signals": [
+                        "WAKEUP5"
+                      ]
+                    },
+                    {
+                      "value": "HighLow",
+                      "label": "High/Low edge",
+                      "signals": [
+                        "WAKEUP5"
+                      ]
+                    }
+                  ],
+                  "role": "signal-add",
+                  "templateInitial": "disable"
+                },
+                "WAKEUP6": {
+                  "label": "WAKEUP6 (PC1)",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "disable",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "High",
+                      "label": "High level",
+                      "signals": [
+                        "WAKEUP6"
+                      ]
+                    },
+                    {
+                      "value": "Low",
+                      "label": "Low level",
+                      "signals": [
+                        "WAKEUP6"
+                      ]
+                    },
+                    {
+                      "value": "HighLow",
+                      "label": "High/Low edge",
+                      "signals": [
+                        "WAKEUP6"
+                      ]
+                    }
+                  ],
+                  "role": "signal-add",
+                  "templateInitial": "disable"
+                },
+                "WAKEUP7": {
+                  "label": "WAKEUP7 (PC5)",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "disable",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "High",
+                      "label": "High level",
+                      "signals": [
+                        "WAKEUP7"
+                      ]
+                    },
+                    {
+                      "value": "Low",
+                      "label": "Low level",
+                      "signals": [
+                        "WAKEUP7"
+                      ]
+                    },
+                    {
+                      "value": "HighLow",
+                      "label": "High/Low edge",
+                      "signals": [
+                        "WAKEUP7"
+                      ]
+                    }
+                  ],
+                  "role": "signal-add",
+                  "templateInitial": "disable"
+                },
+                "WAKEUP8": {
+                  "label": "WAKEUP8 (PD2)",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "disable",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "High",
+                      "label": "High level",
+                      "signals": [
+                        "WAKEUP8"
+                      ]
+                    },
+                    {
+                      "value": "Low",
+                      "label": "Low level",
+                      "signals": [
+                        "WAKEUP8"
+                      ]
+                    },
+                    {
+                      "value": "HighLow",
+                      "label": "High/Low edge",
+                      "signals": [
+                        "WAKEUP8"
+                      ]
+                    }
+                  ],
+                  "role": "signal-add",
+                  "templateInitial": "disable"
+                },
+                "WAKEUP9": {
+                  "label": "WAKEUP9 (PD3)",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "disable",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "High",
+                      "label": "High level",
+                      "signals": [
+                        "WAKEUP9"
+                      ]
+                    },
+                    {
+                      "value": "Low",
+                      "label": "Low level",
+                      "signals": [
+                        "WAKEUP9"
+                      ]
+                    },
+                    {
+                      "value": "HighLow",
+                      "label": "High/Low edge",
+                      "signals": [
+                        "WAKEUP9"
+                      ]
+                    }
+                  ],
+                  "role": "signal-add",
+                  "templateInitial": "disable"
+                },
+                "WAKEUP10": {
+                  "label": "WAKEUP10 (PB5)",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "disable",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "High",
+                      "label": "High level",
+                      "signals": [
+                        "WAKEUP10"
+                      ]
+                    },
+                    {
+                      "value": "Low",
+                      "label": "Low level",
+                      "signals": [
+                        "WAKEUP10"
+                      ]
+                    },
+                    {
+                      "value": "HighLow",
+                      "label": "High/Low edge",
+                      "signals": [
+                        "WAKEUP10"
+                      ]
+                    }
+                  ],
+                  "role": "signal-add",
+                  "templateInitial": "disable"
+                }
+              }
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "parameters": {},
+          "groups": {
+            "PVDParameter": {
+              "label": "PVD (Programmable Voltage Detector)",
+              "parameters": {
+                "PVD_Level": {
+                  "label": "PVD Detection Level",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "LEVEL_0",
+                      "label": "PWR PVD LEVEL 0 (1.8V)"
+                    },
+                    {
+                      "value": "LEVEL_1",
+                      "label": "PWR PVD LEVEL 1 (2.0V)"
+                    },
+                    {
+                      "value": "LEVEL_2",
+                      "label": "PWR PVD LEVEL 2 (2.2V)"
+                    },
+                    {
+                      "value": "LEVEL_3",
+                      "label": "PWR PVD LEVEL 3 (2.4V)"
+                    },
+                    {
+                      "value": "LEVEL_4",
+                      "label": "PWR PVD LEVEL 4 (2.6V)"
+                    },
+                    {
+                      "value": "LEVEL_5",
+                      "label": "PWR PVD LEVEL 5 (2.8V)"
+                    },
+                    {
+                      "value": "LEVEL_6",
+                      "label": "PWR PVD LEVEL 6 (3.0V)"
+                    },
+                    {
+                      "value": "LEVEL_7",
+                      "label": "PWR PVD LEVEL 7 (3.2V)"
+                    }
+                  ],
+                  "templateInitial": "LEVEL_0",
+                  "appliesWhen": {
+                    "PVD_Enabled": {
+                      "eq": true
+                    }
+                  }
+                },
+                "PVD_Mode": {
+                  "label": "PVD Mode",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "Normal",
+                      "label": "basic mode is used"
+                    },
+                    {
+                      "value": "Rising",
+                      "label": "External Interrupt Mode with Rising edge trigger detection"
+                    },
+                    {
+                      "value": "Falling",
+                      "label": "External Interrupt Mode with Falling edge trigger detection"
+                    },
+                    {
+                      "value": "RisingFalling",
+                      "label": "External Interrupt Mode with Rising/Falling edge trigger detection"
+                    },
+                    {
+                      "value": "EventRising",
+                      "label": "Event Mode with Rising edge trigger detection"
+                    },
+                    {
+                      "value": "EventFalling",
+                      "label": "Event Mode with Falling edge trigger detection"
+                    },
+                    {
+                      "value": "EventRisingFalling",
+                      "label": "Event Mode with Rising/Falling edge trigger detection"
+                    }
+                  ],
+                  "templateInitial": "Normal",
+                  "appliesWhen": {
+                    "PVD_Enabled": {
+                      "eq": true
+                    }
+                  }
+                },
+                "PVD_Filter": {
+                  "label": "PVD Filter",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "None",
+                      "label": "PVD filter disable"
+                    },
+                    {
+                      "value": "1CLOCK",
+                      "label": "PVD filter 1 clock"
+                    },
+                    {
+                      "value": "2CLOCK",
+                      "label": "PVD filter 2 clock"
+                    },
+                    {
+                      "value": "4CLOCK",
+                      "label": "PVD filter 4 clock"
+                    },
+                    {
+                      "value": "16CLOCK",
+                      "label": "PVD filter 16 clock"
+                    },
+                    {
+                      "value": "64CLOCK",
+                      "label": "PVD filter 64 clock"
+                    },
+                    {
+                      "value": "128CLOCK",
+                      "label": "PVD filter 128 clock"
+                    },
+                    {
+                      "value": "1024CLOCK",
+                      "label": "PVD filter 1024 clock"
+                    }
+                  ],
+                  "templateInitial": "None",
+                  "appliesWhen": {
+                    "PVD_Enabled": {
+                      "eq": true
+                    }
+                  }
+                },
+                "PVD_OutputSelect": {
+                  "label": "PVD Output Selection",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "Disable",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "Enable",
+                      "label": "Enable"
+                    }
+                  ],
+                  "templateInitial": "Disable",
+                  "appliesWhen": {
+                    "PVD_Enabled": {
+                      "eq": true
+                    }
+                  }
+                }
+              }
+            },
+            "VoltageRegulator": {
+              "label": "Voltage Regulator",
+              "parameters": {
+                "MR": {
+                  "label": "Main Regulator (MR)",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "High",
+                      "label": "High"
+                    },
+                    {
+                      "value": "Medium",
+                      "label": "Medium"
+                    },
+                    {
+                      "value": "MediumLow",
+                      "label": "Medium Low"
+                    },
+                    {
+                      "value": "Low",
+                      "label": "Low"
+                    }
+                  ],
+                  "templateInitial": "High",
+                  "appliesWhen": {
+                    "Activated": {
+                      "eq": true
+                    }
+                  }
+                },
+                "LPR": {
+                  "label": "Low-Power Regulator (LPR)",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "Low",
+                      "label": "Low"
+                    },
+                    {
+                      "value": "MediumLow",
+                      "label": "Medium Low"
+                    },
+                    {
+                      "value": "Medium",
+                      "label": "Medium"
+                    },
+                    {
+                      "value": "High",
+                      "label": "High"
+                    }
+                  ],
+                  "templateInitial": "Low",
+                  "appliesWhen": {
+                    "Activated": {
+                      "eq": true
+                    }
+                  }
+                },
+                "DLPR": {
+                  "label": "Deep Low-Power Regulator (DLPR)",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "High",
+                      "label": "High"
+                    },
+                    {
+                      "value": "Medium",
+                      "label": "Medium"
+                    },
+                    {
+                      "value": "MediumLow",
+                      "label": "Medium Low"
+                    },
+                    {
+                      "value": "Low",
+                      "label": "Low"
+                    }
+                  ],
+                  "templateInitial": "High",
+                  "appliesWhen": {
+                    "Activated": {
+                      "eq": true
+                    }
+                  }
+                }
+              }
+            },
+            "Timing": {
+              "label": "Timing",
+              "parameters": {
+                "FlashDelay": {
+                  "label": "Flash Wake-up Delay",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "6us",
+                      "label": "6 us"
+                    },
+                    {
+                      "value": "10us",
+                      "label": "10 us"
+                    },
+                    {
+                      "value": "15us",
+                      "label": "15 us"
+                    },
+                    {
+                      "value": "0us",
+                      "label": "0 us"
+                    }
+                  ],
+                  "templateInitial": "6us",
+                  "appliesWhen": {
+                    "Activated": {
+                      "eq": true
+                    }
+                  }
+                },
+                "PdInterval": {
+                  "label": "Power Down Interval",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "1",
+                      "label": "1 HSI16"
+                    },
+                    {
+                      "value": "2",
+                      "label": "2 HSI16"
+                    },
+                    {
+                      "value": "3",
+                      "label": "3 HSI16"
+                    },
+                    {
+                      "value": "4",
+                      "label": "4 HSI16"
+                    },
+                    {
+                      "value": "5",
+                      "label": "5 HSI16"
+                    },
+                    {
+                      "value": "6",
+                      "label": "6 HSI16"
+                    },
+                    {
+                      "value": "7",
+                      "label": "7 HSI16"
+                    },
+                    {
+                      "value": "8",
+                      "label": "8 HSI16"
+                    }
+                  ],
+                  "templateInitial": "1",
+                  "appliesWhen": {
+                    "Activated": {
+                      "eq": true
+                    }
+                  }
+                },
+                "WakeupMrReadyDelay": {
+                  "label": "Standby Wake-up MR Ready Delay",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "0us",
+                      "label": "0 us"
+                    },
+                    {
+                      "value": "5us",
+                      "label": "5 us"
+                    },
+                    {
+                      "value": "10us",
+                      "label": "10 us"
+                    },
+                    {
+                      "value": "20us",
+                      "label": "20 us"
+                    }
+                  ],
+                  "templateInitial": "0us",
+                  "appliesWhen": {
+                    "Activated": {
+                      "eq": true
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    }
+  }
+}

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, expect, it } from 'vitest'
-import { bundledVendorWorkspacePin, readVendorWorkspaceSnapshot, vendorWorkspaceResource } from '../src/vendor-workspace-snapshot.js'
+import { bundledVendorWorkspacePin, readVendorWorkspaceSnapshot, vendorWorkspaceResource, vendorWorkspaceSkillReferences } from '../src/vendor-workspace-snapshot.js'
 
 const roots: string[] = []
 afterEach(() => {
@@ -13,12 +13,18 @@ afterEach(() => {
 
 const sha256 = (data: string) => createHash('sha256').update(data).digest('hex')
 const sourceRevision = 'a'.repeat(40)
-const version = '0.1.4-prototype'
+const version = '0.1.5-prototype'
 
 function snapshot() {
   const root = mkdtempSync(join(tmpdir(), 'vendor-snapshot-'))
   roots.push(root)
   const content = {
+    'AGENTS.md': '# Project instructions\n',
+    'CLAUDE.md': '@AGENTS.md\n',
+    '.agents/skills/produce-mcu-knowledge/SKILL.md': '# Project Skill\n',
+    '.agents/skills/produce-mcu-clock/SKILL.md': '# Clock Skill\n',
+    '.agents/skills/produce-mcu-peripheral/SKILL.md': '# Peripheral Skill\n',
+    ...Object.fromEntries(vendorWorkspaceSkillReferences.map(path => [path, '# Reference\n'])),
     '.gitignore': '/build/\n',
     'README.md': '# Sample\n',
     'vendor.json': '{"vendor":"vendor"}',
@@ -58,6 +64,14 @@ it('validates the exact template checked into the desktop resources', () => {
   const root = fileURLToPath(new URL(`../resources/${vendorWorkspaceResource}/`, import.meta.url))
   const verified = readVendorWorkspaceSnapshot(root, bundledVendorWorkspacePin)
   expect(verified.files.has('docs/vendor-production.md')).toBe(true)
+})
+
+it('rejects a template whose pinned manifest omits a default Skill reference', () => {
+  const { root, files, writeManifest } = snapshot()
+  const path = '.agents/skills/produce-mcu-knowledge/references/series-foundation.md'
+  rmSync(join(root, path))
+  const pin = writeManifest(files.filter(file => file.path !== path))
+  expect(() => readVendorWorkspaceSnapshot(root, pin)).toThrow(path)
 })
 
 it.each(['missing', 'changed', 'added'] as const)('identifies %s files by path', (kind) => {

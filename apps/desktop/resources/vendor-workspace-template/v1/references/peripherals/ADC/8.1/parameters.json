@@ -1,0 +1,439 @@
+{
+  "ipType": "ADC",
+  "profiles": {
+    "8.1": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "IN0": {
+              "label": "IN0",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "IN0"
+              ]
+            },
+            "IN1": {
+              "label": "IN1",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "IN1"
+              ]
+            },
+            "IN2": {
+              "label": "IN2",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "IN2"
+              ]
+            },
+            "IN3": {
+              "label": "IN3",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "IN3"
+              ]
+            },
+            "IN4": {
+              "label": "IN4",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "IN4"
+              ]
+            },
+            "IN5": {
+              "label": "IN5",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "IN5"
+              ]
+            },
+            "IN6": {
+              "label": "IN6",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "IN6"
+              ]
+            },
+            "IN7": {
+              "label": "IN7",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "IN7"
+              ]
+            },
+            "IN8": {
+              "label": "IN8",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "IN8"
+              ]
+            },
+            "IN9": {
+              "label": "IN9",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "IN9"
+              ]
+            },
+            "IN10": {
+              "label": "IN10",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "IN10"
+              ]
+            },
+            "IN11": {
+              "label": "IN11",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "IN11"
+              ]
+            },
+            "IN12": {
+              "label": "IN12",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "IN12"
+              ]
+            },
+            "IN13": {
+              "label": "IN13",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "IN13"
+              ]
+            },
+            "IN14": {
+              "label": "IN14",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "IN14"
+              ]
+            },
+            "IN15": {
+              "label": "IN15",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "IN15"
+              ]
+            },
+            "IN16": {
+              "label": "IN16",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "IN16"
+              ]
+            },
+            "IN17": {
+              "label": "IN17",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "IN17"
+              ]
+            },
+            "IN18": {
+              "label": "IN18",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "IN18"
+              ]
+            },
+            "IN19": {
+              "label": "IN19",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "IN19"
+              ]
+            },
+            "IN20": {
+              "label": "IN20",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "IN20"
+              ]
+            },
+            "IN21": {
+              "label": "IN21",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "IN21"
+              ]
+            },
+            "IN22": {
+              "label": "IN22",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "IN22"
+              ]
+            },
+            "IN23": {
+              "label": "IN23",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "IN23"
+              ]
+            },
+            "IN24": {
+              "label": "IN24",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "IN24"
+              ]
+            },
+            "IN25": {
+              "label": "IN25",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "IN25"
+              ]
+            },
+            "IN_VREFINT": {
+              "label": "VREFINT",
+              "type": "boolean",
+              "templateInitial": false
+            },
+            "IN_VREFBUF": {
+              "label": "VREFBUF (PA0)",
+              "type": "boolean",
+              "templateInitial": false
+            },
+            "IN_VCCA": {
+              "label": "VCC/3",
+              "type": "boolean",
+              "templateInitial": false
+            },
+            "IN_BUF_OUT": {
+              "label": "BUF_OUT",
+              "type": "boolean",
+              "templateInitial": false
+            },
+            "EXTIConversionTrigger": {
+              "label": "EXTI Conversion Trigger",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "exti_line11",
+                  "label": "Regular Trigger",
+                  "signals": [
+                    "=GPIO_EXTI11"
+                  ]
+                },
+                {
+                  "value": "exti_line15",
+                  "label": "Injected Trigger",
+                  "signals": [
+                    "=GPIO_EXTI15"
+                  ]
+                },
+                {
+                  "value": "exti_line11_15",
+                  "label": "Injected and Regular Trigger",
+                  "signals": [
+                    "=GPIO_EXTI11",
+                    "=GPIO_EXTI15"
+                  ]
+                }
+              ],
+              "role": "signal-add",
+              "templateInitial": "disable"
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "parameters": {},
+          "groups": {
+            "ADCs_Common_Settings": {
+              "label": "ADC Common Settings",
+              "parameters": {}
+            },
+            "ADCSettings": {
+              "label": "ADC Settings",
+              "parameters": {}
+            },
+            "ADCRegularConversionMode": {
+              "label": "ADC Regular Conversion Mode",
+              "parameters": {},
+              "groups": {
+                "RegularRank1": {
+                  "label": "Rank 1",
+                  "parameters": {}
+                },
+                "RegularRank2": {
+                  "label": "Rank 2",
+                  "parameters": {}
+                },
+                "RegularRank3": {
+                  "label": "Rank 3",
+                  "parameters": {}
+                },
+                "RegularRank4": {
+                  "label": "Rank 4",
+                  "parameters": {}
+                },
+                "RegularRank5": {
+                  "label": "Rank 5",
+                  "parameters": {}
+                },
+                "RegularRank6": {
+                  "label": "Rank 6",
+                  "parameters": {}
+                },
+                "RegularRank7": {
+                  "label": "Rank 7",
+                  "parameters": {}
+                },
+                "RegularRank8": {
+                  "label": "Rank 8",
+                  "parameters": {}
+                },
+                "RegularRank9": {
+                  "label": "Rank 9",
+                  "parameters": {}
+                },
+                "RegularRank10": {
+                  "label": "Rank 10",
+                  "parameters": {}
+                },
+                "RegularRank11": {
+                  "label": "Rank 11",
+                  "parameters": {}
+                },
+                "RegularRank12": {
+                  "label": "Rank 12",
+                  "parameters": {}
+                },
+                "RegularRank13": {
+                  "label": "Rank 13",
+                  "parameters": {}
+                },
+                "RegularRank14": {
+                  "label": "Rank 14",
+                  "parameters": {}
+                },
+                "RegularRank15": {
+                  "label": "Rank 15",
+                  "parameters": {}
+                },
+                "RegularRank16": {
+                  "label": "Rank 16",
+                  "parameters": {}
+                }
+              }
+            },
+            "ADCInjectedConversionMode": {
+              "label": "ADC Injected Conversion Mode",
+              "parameters": {},
+              "groups": {
+                "InjectedRank1": {
+                  "label": "Rank 1",
+                  "parameters": {}
+                },
+                "InjectedRank2": {
+                  "label": "Rank 2",
+                  "parameters": {}
+                },
+                "InjectedRank3": {
+                  "label": "Rank 3",
+                  "parameters": {}
+                },
+                "InjectedRank4": {
+                  "label": "Rank 4",
+                  "parameters": {}
+                }
+              }
+            },
+            "WatchDog": {
+              "label": "ADC WatchDog 1",
+              "parameters": {}
+            },
+            "WatchDog2": {
+              "label": "ADC WatchDog 2",
+              "parameters": {}
+            },
+            "WatchDog3": {
+              "label": "ADC WatchDog 3",
+              "parameters": {}
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    }
+  }
+}

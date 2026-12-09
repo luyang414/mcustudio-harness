@@ -1,0 +1,112 @@
+{
+  "ipType": "DCMI",
+  "version": "1.0",
+  "sources": [
+    {
+      "path": "v3/ips/DCMI/ui/1.0.cjs",
+      "sha256": "1caabedd8e2cdcff362c4fbbb10ca68be03453bdba32cdd17aeb54a5811db472"
+    }
+  ],
+  "gaps": [
+    {
+      "profile": "1.0",
+      "field": "Parameter.VSPolarity",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.HSPolarity",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.JPEGMode",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.PixelFormat",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.InterleavedPlanar",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.YuvMode",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.FrameStartCode",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.FrameEndCode",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.LineStartCode",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.LineEndCode",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Timeout",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.WindowConfig.CropEnable",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.WindowConfig.HorizontalTotal",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.WindowConfig.VerticalTotal",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.WindowConfig.HorizontalStart",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.WindowConfig.VerticalStart",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.WindowConfig.FrameWidth",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.WindowConfig.FrameHeight",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.WindowConfig.Lcr",
+      "reason": "dynamic_condition"
+    }
+  ],
+  "differences": {
+    "added": [],
+    "removed": [],
+    "changed": []
+  }
+}

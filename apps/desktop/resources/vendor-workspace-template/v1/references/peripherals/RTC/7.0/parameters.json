@@ -1,0 +1,148 @@
+{
+  "ipType": "RTC",
+  "profiles": {
+    "7.0": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "Activated": {
+              "label": "Activated",
+              "type": "boolean",
+              "templateInitial": false
+            },
+            "ActivateCalendar": {
+              "label": "Activate Calendar",
+              "type": "boolean",
+              "templateInitial": false
+            },
+            "Timestamp": {
+              "label": "Timestamp",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "TS"
+              ]
+            },
+            "TimestampIT": {
+              "label": "Enable Timestamp Interrupt",
+              "type": "boolean",
+              "templateInitial": false,
+              "appliesWhen": {
+                "Timestamp": {
+                  "eq": true
+                }
+              }
+            },
+            "Tamper1": {
+              "label": "Tamper 1",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "TAMPER"
+              ]
+            },
+            "ReferenceClockDetection": {
+              "label": "Reference Clock Detection",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "REFIN"
+              ]
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "parameters": {},
+          "groups": {
+            "General": {
+              "label": "General",
+              "parameters": {
+                "HourFormat": {
+                  "label": "Hour Format",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "24",
+                      "label": "Hourformat 24"
+                    },
+                    {
+                      "value": "12",
+                      "label": "Hourformat 12"
+                    }
+                  ],
+                  "templateInitial": "24"
+                },
+                "AsynchronousPredividerValue": {
+                  "label": "Asynchronous Predivider Value",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 127,
+                  "templateInitial": 127
+                },
+                "SynchronousPredividerValue": {
+                  "label": "Synchronous Predivider Value",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 32767,
+                  "templateInitial": 311
+                }
+              }
+            },
+            "CalendarTime": {
+              "label": "Calendar Time",
+              "parameters": {}
+            },
+            "CalendarDate": {
+              "label": "Calendar Date",
+              "parameters": {}
+            },
+            "AlarmA_Configuration": {
+              "label": "Alarm A",
+              "parameters": {}
+            },
+            "AlarmB_Configuration": {
+              "label": "Alarm B",
+              "parameters": {}
+            },
+            "TimeStampConfig": {
+              "label": "Time Stamp",
+              "parameters": {}
+            },
+            "WakeUpConfig": {
+              "label": "Wake Up",
+              "parameters": {}
+            },
+            "TamperConfig": {
+              "label": "Tamper",
+              "parameters": {}
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    }
+  }
+}

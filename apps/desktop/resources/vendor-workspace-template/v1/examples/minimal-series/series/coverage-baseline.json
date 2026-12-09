@@ -1,0 +1,302 @@
+{
+  "format": "mcu-vendor-coverage-baseline/1",
+  "target": {
+    "domain": "mcu",
+    "vendor": "example",
+    "series": "ExampleM0"
+  },
+  "parts": [
+    {
+      "id": "EXAMPLE-M0",
+      "package": "QFN8",
+      "pinoutId": "qfn8"
+    },
+    {
+      "id": "EXAMPLE-M0-L",
+      "package": "QFN16",
+      "pinoutId": "qfn16"
+    }
+  ],
+  "items": [
+    {
+      "step": "products",
+      "key": "Flash (KB)/16",
+      "sourceId": "foundation",
+      "locator": "Synthetic Table 1",
+      "parts": [
+        "EXAMPLE-M0"
+      ]
+    },
+    {
+      "step": "products",
+      "key": "SRAM (KB)/4",
+      "sourceId": "foundation",
+      "locator": "Synthetic Table 1",
+      "parts": [
+        "EXAMPLE-M0"
+      ]
+    },
+    {
+      "step": "pins",
+      "key": "qfn8/1/VSS",
+      "sourceId": "foundation",
+      "locator": "Synthetic Table 2",
+      "parts": [
+        "EXAMPLE-M0"
+      ]
+    },
+    {
+      "step": "pins",
+      "key": "qfn8/2/PA2",
+      "sourceId": "foundation",
+      "locator": "Synthetic Table 2",
+      "parts": [
+        "EXAMPLE-M0"
+      ]
+    },
+    {
+      "step": "pins",
+      "key": "qfn8/2/AF1/USART1_TX",
+      "sourceId": "foundation",
+      "locator": "Synthetic Table 3",
+      "parts": [
+        "EXAMPLE-M0"
+      ]
+    },
+    {
+      "step": "pins",
+      "key": "qfn8/3/NC3",
+      "sourceId": "foundation",
+      "locator": "Synthetic Table 2",
+      "parts": [
+        "EXAMPLE-M0"
+      ]
+    },
+    {
+      "step": "pins",
+      "key": "qfn8/4/NC4",
+      "sourceId": "foundation",
+      "locator": "Synthetic Table 2",
+      "parts": [
+        "EXAMPLE-M0"
+      ]
+    },
+    {
+      "step": "pins",
+      "key": "qfn8/5/NC5",
+      "sourceId": "foundation",
+      "locator": "Synthetic Table 2",
+      "parts": [
+        "EXAMPLE-M0"
+      ]
+    },
+    {
+      "step": "pins",
+      "key": "qfn8/6/NC6",
+      "sourceId": "foundation",
+      "locator": "Synthetic Table 2",
+      "parts": [
+        "EXAMPLE-M0"
+      ]
+    },
+    {
+      "step": "pins",
+      "key": "qfn8/7/NC7",
+      "sourceId": "foundation",
+      "locator": "Synthetic Table 2",
+      "parts": [
+        "EXAMPLE-M0"
+      ]
+    },
+    {
+      "step": "pins",
+      "key": "qfn8/8/VDD",
+      "sourceId": "foundation",
+      "locator": "Synthetic Table 2",
+      "parts": [
+        "EXAMPLE-M0"
+      ]
+    },
+    {
+      "step": "products",
+      "key": "Flash (KB)/16",
+      "sourceId": "foundation",
+      "locator": "Synthetic Table 1",
+      "parts": [
+        "EXAMPLE-M0-L"
+      ]
+    },
+    {
+      "step": "products",
+      "key": "SRAM (KB)/4",
+      "sourceId": "foundation",
+      "locator": "Synthetic Table 1",
+      "parts": [
+        "EXAMPLE-M0-L"
+      ]
+    },
+    {
+      "step": "pins",
+      "key": "qfn16/1/VSS",
+      "sourceId": "foundation",
+      "locator": "Synthetic Table 2",
+      "parts": [
+        "EXAMPLE-M0-L"
+      ]
+    },
+    {
+      "step": "pins",
+      "key": "qfn16/2/NC2",
+      "sourceId": "foundation",
+      "locator": "Synthetic Table 2",
+      "parts": [
+        "EXAMPLE-M0-L"
+      ]
+    },
+    {
+      "step": "pins",
+      "key": "qfn16/3/NC3",
+      "sourceId": "foundation",
+      "locator": "Synthetic Table 2",
+      "parts": [
+        "EXAMPLE-M0-L"
+      ]
+    },
+    {
+      "step": "pins",
+      "key": "qfn16/4/NC4",
+      "sourceId": "foundation",
+      "locator": "Synthetic Table 2",
+      "parts": [
+        "EXAMPLE-M0-L"
+      ]
+    },
+    {
+      "step": "pins",
+      "key": "qfn16/5/PA2",
+      "sourceId": "foundation",
+      "locator": "Synthetic Table 2",
+      "parts": [
+        "EXAMPLE-M0-L"
+      ]
+    },
+    {
+      "step": "pins",
+      "key": "qfn16/5/AF1/USART1_TX",
+      "sourceId": "foundation",
+      "locator": "Synthetic Table 3",
+      "parts": [
+        "EXAMPLE-M0-L"
+      ]
+    },
+    {
+      "step": "pins",
+      "key": "qfn16/6/NC6",
+      "sourceId": "foundation",
+      "locator": "Synthetic Table 2",
+      "parts": [
+        "EXAMPLE-M0-L"
+      ]
+    },
+    {
+      "step": "pins",
+      "key": "qfn16/7/NC7",
+      "sourceId": "foundation",
+      "locator": "Synthetic Table 2",
+      "parts": [
+        "EXAMPLE-M0-L"
+      ]
+    },
+    {
+      "step": "pins",
+      "key": "qfn16/8/NC8",
+      "sourceId": "foundation",
+      "locator": "Synthetic Table 2",
+      "parts": [
+        "EXAMPLE-M0-L"
+      ]
+    },
+    {
+      "step": "pins",
+      "key": "qfn16/9/NC9",
+      "sourceId": "foundation",
+      "locator": "Synthetic Table 2",
+      "parts": [
+        "EXAMPLE-M0-L"
+      ]
+    },
+    {
+      "step": "pins",
+      "key": "qfn16/10/NC10",
+      "sourceId": "foundation",
+      "locator": "Synthetic Table 2",
+      "parts": [
+        "EXAMPLE-M0-L"
+      ]
+    },
+    {
+      "step": "pins",
+      "key": "qfn16/11/NC11",
+      "sourceId": "foundation",
+      "locator": "Synthetic Table 2",
+      "parts": [
+        "EXAMPLE-M0-L"
+      ]
+    },
+    {
+      "step": "pins",
+      "key": "qfn16/12/NC12",
+      "sourceId": "foundation",
+      "locator": "Synthetic Table 2",
+      "parts": [
+        "EXAMPLE-M0-L"
+      ]
+    },
+    {
+      "step": "pins",
+      "key": "qfn16/13/NC13",
+      "sourceId": "foundation",
+      "locator": "Synthetic Table 2",
+      "parts": [
+        "EXAMPLE-M0-L"
+      ]
+    },
+    {
+      "step": "pins",
+      "key": "qfn16/14/NC14",
+      "sourceId": "foundation",
+      "locator": "Synthetic Table 2",
+      "parts": [
+        "EXAMPLE-M0-L"
+      ]
+    },
+    {
+      "step": "pins",
+      "key": "qfn16/15/NC15",
+      "sourceId": "foundation",
+      "locator": "Synthetic Table 2",
+      "parts": [
+        "EXAMPLE-M0-L"
+      ]
+    },
+    {
+      "step": "pins",
+      "key": "qfn16/16/VDD",
+      "sourceId": "foundation",
+      "locator": "Synthetic Table 2",
+      "parts": [
+        "EXAMPLE-M0-L"
+      ]
+    },
+    {
+      "step": "resources",
+      "key": "edge:PCLK_SRC>USART1_CLK",
+      "sourceId": "foundation",
+      "locator": "Synthetic Figure 1",
+      "parts": [
+        "EXAMPLE-M0",
+        "EXAMPLE-M0-L"
+      ]
+    }
+  ]
+}

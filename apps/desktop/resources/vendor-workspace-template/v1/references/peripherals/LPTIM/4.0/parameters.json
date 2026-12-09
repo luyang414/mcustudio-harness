@@ -1,0 +1,145 @@
+{
+  "ipType": "LPTIM",
+  "profiles": {
+    "4.0": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "LPTIMMode": {
+              "label": "LPTIM Mode",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "Internal",
+                  "label": "Counts internal Clock events"
+                },
+                {
+                  "value": "External_Sync",
+                  "label": "Counts external Clock events with internal synchronization",
+                  "signals": [
+                    "IN1"
+                  ]
+                },
+                {
+                  "value": "External_COMP1_Sync",
+                  "label": "Counts external Clock events from COMP1 with internal synchronization"
+                },
+                {
+                  "value": "Standalone_External",
+                  "label": "Standalone: counts external Clock events",
+                  "signals": [
+                    "IN1"
+                  ]
+                },
+                {
+                  "value": "Standalone_External_COMP1",
+                  "label": "Standalone: counts external Clock events from COMP1"
+                },
+                {
+                  "value": "IN1_IN2",
+                  "label": "Encoder mode from IN1 IN2",
+                  "signals": [
+                    "IN1",
+                    "IN2"
+                  ]
+                },
+                {
+                  "value": "COMP1_IN2",
+                  "label": "Encoder mode from COMP1 and IN2",
+                  "signals": [
+                    "IN2"
+                  ]
+                },
+                {
+                  "value": "COMP3_IN2",
+                  "label": "Encoder mode from COMP3 and IN2",
+                  "signals": [
+                    "IN2"
+                  ]
+                },
+                {
+                  "value": "IN1_COMP2",
+                  "label": "Encoder mode from IN1 and COMP2",
+                  "signals": [
+                    "IN1"
+                  ]
+                },
+                {
+                  "value": "IN1_COMP4",
+                  "label": "Encoder mode from IN1 and COMP4",
+                  "signals": [
+                    "IN1"
+                  ]
+                },
+                {
+                  "value": "COMP1_COMP2",
+                  "label": "Encoder mode from COMP1 and COMP2"
+                },
+                {
+                  "value": "COMP1_COMP4",
+                  "label": "Encoder mode from COMP1 and COMP4"
+                },
+                {
+                  "value": "COMP3_COMP2",
+                  "label": "Encoder mode from COMP3 and COMP2"
+                },
+                {
+                  "value": "COMP3_COMP4",
+                  "label": "Encoder mode from COMP3 and COMP4"
+                }
+              ],
+              "role": "signal-add",
+              "templateInitial": "disable"
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "parameters": {},
+          "groups": {
+            "Clock": {
+              "label": "Clock",
+              "parameters": {}
+            },
+            "Preload": {
+              "label": "Preload",
+              "parameters": {}
+            },
+            "Trigger": {
+              "label": "Trigger",
+              "parameters": {}
+            },
+            "Output": {
+              "label": "Output",
+              "parameters": {}
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    }
+  }
+}

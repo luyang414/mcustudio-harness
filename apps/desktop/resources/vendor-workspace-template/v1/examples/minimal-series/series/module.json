@@ -11,7 +11,7 @@
   ],
   "skill": {
     "skill_id": "kb-mcu-example-minimal",
-    "version": "0.0.1-example",
+    "version": "0.0.2-example",
     "title": "Synthetic MCU Example",
     "capabilities": [
       "usart"
@@ -41,12 +41,40 @@
     "parseEntry": "scripts/parse-table.mjs",
     "tasks": [
       "usart-tx"
-    ]
+    ],
+    "seriesParseEntry": "scripts/parse-foundation.mjs"
   },
   "inputs": {
     "sourceIds": [
       "ds",
       "sdk"
     ]
+  },
+  "seriesBuild": {
+    "parts": [
+      {
+        "id": "EXAMPLE-M0",
+        "package": "QFN8",
+        "pinCount": 8
+      },
+      {
+        "id": "EXAMPLE-M0-L",
+        "package": "QFN16",
+        "pinCount": 16
+      }
+    ],
+    "skill": {
+      "version": "0.0.3-foundation-example",
+      "capabilities": []
+    },
+    "build": {
+      "entry": "scripts/build-foundation.mjs"
+    },
+    "inputs": {
+      "sourceIds": [
+        "foundation",
+        "sdk"
+      ]
+    }
   }
 }

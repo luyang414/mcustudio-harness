@@ -1,0 +1,62 @@
+{
+  "ipType": "LED",
+  "version": "1.0",
+  "sources": [
+    {
+      "path": "v3/ips/LED/ui/1.0.cjs",
+      "sha256": "59966aea8fce864b74303bcdb296b31c22abd66eb3c6d5d6789db11f279b135b"
+    }
+  ],
+  "gaps": [
+    {
+      "profile": "1.0",
+      "field": "MODE.ComNum",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "MODE.LED_DATA_A",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "MODE.LED_DATA_B",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "MODE.LED_DATA_C",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "MODE.LED_DATA_D",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "MODE.LED_DATA_E",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "MODE.LED_DATA_F",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "MODE.LED_DATA_G",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "MODE.LED_DATA_DP",
+      "reason": "dynamic_condition"
+    }
+  ],
+  "differences": {
+    "added": [],
+    "removed": [],
+    "changed": []
+  }
+}

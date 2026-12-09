@@ -1,0 +1,211 @@
+{
+  "ipType": "I2S",
+  "profiles": {
+    "1.0": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "Mode": {
+              "label": "Mode",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "MASTER_TX",
+                  "label": "Mode Master Transmit",
+                  "signals": [
+                    "WS",
+                    "CK",
+                    "SD"
+                  ]
+                },
+                {
+                  "value": "MASTER_RX",
+                  "label": "Mode Master Receive",
+                  "signals": [
+                    "WS",
+                    "CK",
+                    "SD"
+                  ]
+                },
+                {
+                  "value": "SLAVE_TX",
+                  "label": "Mode Slave Transmit",
+                  "signals": [
+                    "WS",
+                    "CK",
+                    "SD"
+                  ]
+                },
+                {
+                  "value": "SLAVE_RX",
+                  "label": "Mode Slave Receive",
+                  "signals": [
+                    "WS",
+                    "CK",
+                    "SD"
+                  ]
+                }
+              ],
+              "role": "mode",
+              "templateInitial": "disable"
+            },
+            "MCLKOutput": {
+              "label": "Master Clock Output",
+              "appliesWhen": {
+                "Mode": {
+                  "in": [
+                    "MASTER_TX",
+                    "MASTER_RX"
+                  ]
+                }
+              },
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "MCK"
+              ]
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "parameters": {
+            "Standard": {
+              "label": "Communication Standard",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "PHILIPS",
+                  "label": "I2S Philips"
+                },
+                {
+                  "value": "MSB",
+                  "label": "MSB First(Left Justified)"
+                },
+                {
+                  "value": "LSB",
+                  "label": "LSB First(Right Justified)"
+                },
+                {
+                  "value": "PCM_SHORT",
+                  "label": "PCM with Short Synchro Frame"
+                },
+                {
+                  "value": "PCM_LONG",
+                  "label": "PCM with Long Synchro Frame"
+                }
+              ],
+              "templateInitial": "PHILIPS"
+            },
+            "DataFormat": {
+              "label": "Data and Frame Format",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "16B",
+                  "label": "16 Bits Data on 16 Bits Frame"
+                },
+                {
+                  "value": "16B_EXTENDED",
+                  "label": "16 Bits Data on 32 Bits Frame"
+                },
+                {
+                  "value": "24B",
+                  "label": "24 Bits Data on 32 Bits Frame"
+                },
+                {
+                  "value": "32B",
+                  "label": "32 Bits Data on 32 Bits Frame"
+                }
+              ],
+              "templateInitial": "16B"
+            },
+            "AudioFreq": {
+              "label": "Selected Audio Frequency",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "96K",
+                  "label": "96 KHz"
+                },
+                {
+                  "value": "48K",
+                  "label": "48 KHz"
+                },
+                {
+                  "value": "44K",
+                  "label": "44 KHz"
+                },
+                {
+                  "value": "32K",
+                  "label": "32 KHz"
+                },
+                {
+                  "value": "22K",
+                  "label": "22 KHz"
+                },
+                {
+                  "value": "16K",
+                  "label": "16 KHz"
+                },
+                {
+                  "value": "11K",
+                  "label": "11 KHz"
+                },
+                {
+                  "value": "8K",
+                  "label": "8 KHz"
+                },
+                {
+                  "value": "Default",
+                  "label": "Default"
+                }
+              ],
+              "templateInitial": "8K"
+            },
+            "CPOL": {
+              "label": "Clock Polarity",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "Low",
+                  "label": "Low"
+                },
+                {
+                  "value": "High",
+                  "label": "High"
+                }
+              ],
+              "templateInitial": "Low"
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    }
+  }
+}

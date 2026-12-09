@@ -2,7 +2,7 @@
 /**
  * 把 build/knowledge-skills/<skill_id>/ 打成可交付 ZIP，并写 SHA-256 与本地 catalog。
  *
- * 用法：node tools/build/pack-release.mjs [--series mcu/puya/py32f072e] [--skill-dir <dir>] [--out <dir>] [--reviews <file>]
+ * 用法：node tools/build/pack-release.mjs --series <domain/vendor/series> [--skill-dir <dir>] [--out <dir>] [--reviews <file>]
  * 产物：build/release/<skill_id>-<version>.zip、.sha256、catalog.json
  */
 import { createHash } from 'node:crypto'
@@ -19,15 +19,25 @@ const argOf = (name, fallback) => {
   const i = args.indexOf(name)
   return i >= 0 && args[i + 1] ? args[i + 1] : fallback
 }
-const seriesRel = argOf('--series', 'mcu/puya/py32f072e')
+const seriesRel = argOf('--series')
+if (!seriesRel) {
+  console.error('--series is required (domain/vendor/series)')
+  process.exit(1)
+}
 const moduleRoot = resolve(repoRoot, 'knowledge', seriesRel)
 const moduleJson = JSON.parse(readFileSync(join(moduleRoot, 'module.json'), 'utf8'))
+const scope = argOf('--scope')
+const preview = args.includes('--preview')
+if (scope !== undefined && (!['series', 'peripheral'].includes(scope) || !moduleJson.production)) {
+  console.error('--scope requires a registered production series or peripheral')
+  process.exit(1)
+}
 const skillId = moduleJson.skill.skill_id
 const skillDir = resolve(argOf('--skill-dir', join(repoRoot, 'build', 'knowledge-skills', skillId)))
 try {
   verifyProductionReview({
     series: seriesRel, module: moduleJson, moduleRoot, skillDir,
-    runDir: argOf('--review-run'), confirmation: argOf('--review-confirmation')
+    runDir: argOf('--review-run'), confirmation: argOf('--review-confirmation'), scope, preview, signature: argOf('--review-signature')
   })
 } catch (error) {
   console.error(error.message)
@@ -120,7 +130,8 @@ const currentEntry = {
   archive: archiveName,
   sha256: `sha256:${digest}`,
   bytes: bytes.length,
-  queryReviewed
+  queryReviewed,
+  ...(scope === undefined ? {} : { reviewStatus: preview ? 'preview' : 'signed' }),
 }
 const nextSkills = previousSkills.filter((entry) => !(entry.skill_id === skillId && entry.version === version))
 nextSkills.push(currentEntry)

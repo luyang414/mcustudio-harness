@@ -1,0 +1,69 @@
+{
+  "ipType": "SDIO",
+  "profiles": {
+    "1.0": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "Mode": {
+              "label": "Mode",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "SD_1_BIT",
+                  "label": "SD 1 bit",
+                  "signals": [
+                    "CMD",
+                    "CK",
+                    "D0"
+                  ]
+                },
+                {
+                  "value": "SD_4_BIT",
+                  "label": "SD 4 bit Wide bus",
+                  "signals": [
+                    "CMD",
+                    "CK",
+                    "D0",
+                    "D1",
+                    "D2",
+                    "D3"
+                  ]
+                }
+              ],
+              "role": "mode",
+              "templateInitial": "disable"
+            }
+          }
+        },
+        "Parameter": {
+          "parameters": {}
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    }
+  }
+}

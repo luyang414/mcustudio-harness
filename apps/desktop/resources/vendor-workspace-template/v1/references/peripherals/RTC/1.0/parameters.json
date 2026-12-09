@@ -1,0 +1,124 @@
+{
+  "ipType": "RTC",
+  "profiles": {
+    "1.0": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "Activated": {
+              "label": "Activated",
+              "type": "boolean",
+              "templateInitial": false
+            },
+            "ActivateCalendar": {
+              "label": "Activate Calendar",
+              "appliesWhen": {
+                "Activated": {
+                  "eq": true
+                }
+              },
+              "type": "boolean",
+              "templateInitial": false
+            },
+            "ActivateAlarm": {
+              "label": "Activate Alarm",
+              "appliesWhen": {
+                "ActivateCalendar": {
+                  "eq": true
+                }
+              },
+              "type": "boolean",
+              "templateInitial": false
+            },
+            "OutputSelection": {
+              "label": "Output Selection",
+              "appliesWhen": {
+                "ActivateCalendar": {
+                  "eq": true
+                }
+              },
+              "type": "enum",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "calibclock",
+                  "label": "RTC clock with a frequency divided by 64 on the TAMPER pin",
+                  "signals": [
+                    "OUT"
+                  ]
+                },
+                {
+                  "value": "alarm",
+                  "label": "Alarm pulse signal on the TAMPER pin",
+                  "signals": [
+                    "OUT"
+                  ]
+                },
+                {
+                  "value": "second",
+                  "label": "Second pulse signal on the TAMPER pin",
+                  "signals": [
+                    "OUT"
+                  ]
+                }
+              ],
+              "role": "signal-add",
+              "templateInitial": "disable"
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "parameters": {},
+          "groups": {
+            "General": {
+              "label": "General",
+              "parameters": {
+                "AsynchronousPredividerValue": {
+                  "label": "Asynchronous Predivider Value",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 1048575,
+                  "templateInitial": 32767
+                }
+              }
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      },
+      "hints": [
+        {
+          "scope": "RTC",
+          "text": "当前查询未覆盖这些字段的条件或范围。请按实际使用模式，核对包内参考手册、SDK 头文件和对应例程：Parameter.CalendarTimeConfiguration、Parameter.AlarmConfiguration",
+          "basis": [
+            "参考手册 RTC 章节",
+            "SDK RTC 头文件和例程"
+          ]
+        }
+      ]
+    }
+  }
+}

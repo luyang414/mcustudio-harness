@@ -1,0 +1,58 @@
+{
+  "ipType": "LPUART",
+  "version": "1.0",
+  "sources": [
+    {
+      "path": "v3/ips/LPUART/ui/1.0.cjs",
+      "sha256": "e7dcdfbddaab89c0a0476d4e16f368c93fc592e47477ddc7c6cc759a8563a3de"
+    }
+  ],
+  "gaps": [
+    {
+      "profile": "1.0",
+      "field": "MODE.RS232",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          {
+            "value": "RTS",
+            "signals": [
+              "RTS"
+            ]
+          },
+          {
+            "value": "CTS",
+            "signals": [
+              "CTS"
+            ]
+          },
+          {
+            "value": "RTS_CTS",
+            "signals": [
+              "RTS",
+              "CTS"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "MODE.RS485",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "checkbox",
+        "signals": [
+          "DE"
+        ]
+      }
+    }
+  ],
+  "differences": {
+    "added": [],
+    "removed": [],
+    "changed": []
+  }
+}

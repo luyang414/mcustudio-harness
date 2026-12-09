@@ -1,0 +1,58 @@
+{
+  "ipType": "CRC",
+  "version": "2.0",
+  "sources": [
+    {
+      "path": "v3/ips/CRC/ui/2.0.cjs",
+      "sha256": "aa2b458bc9481fc7a29ba8b3ceced6fa22ee4a550cd5b41315610e0a64841a20"
+    }
+  ],
+  "gaps": [
+    {
+      "profile": "2.0",
+      "field": "Parameter.CRCLength",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "32",
+          "16",
+          "8",
+          "7"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.GeneratingPolynomial",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input"
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.CRCComputation",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": "0",
+        "max": "4294967295"
+      }
+    }
+  ],
+  "differences": {
+    "added": [
+      "Parameter.CRCComputation",
+      "Parameter.CRCLength",
+      "Parameter.GeneratingPolynomial",
+      "Parameter.InitValue",
+      "Parameter.InputDataFormat",
+      "Parameter.InputDataMode",
+      "Parameter.OutputDataMode",
+      "Parameter.Polynomial"
+    ],
+    "removed": [],
+    "changed": []
+  }
+}

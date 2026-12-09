@@ -351,23 +351,28 @@ function validateClockTree(clock) {
   }
   const byId = new Map()
   for (const [index, node] of clock.nodes.entries()) {
-    if (typeof node.id !== 'string' || node.id === '') {
+    if (typeof node?.id !== 'string' || node.id.trim() === '') {
       issues.push(`node_id:${index}`)
       continue
     }
     if (byId.has(node.id)) issues.push(`duplicate_id:${node.id}`)
     byId.set(node.id, node)
     if (typeof node.label !== 'string' || node.label === '') issues.push(`label:${node.id}`)
-    if (!KINDS.has(suffixOf(node.id))) issues.push(`suffix:${node.id}`)
-    else if (KINDS.get(suffixOf(node.id)) !== node.kind) issues.push(`kind_suffix:${node.id}`)
+    const suffix = suffixOf(node.id)
+    if (!KINDS.has(suffix) || node.id.slice(0, -suffix.length).trim() === '') issues.push(`suffix:${node.id}`)
+    else if (KINDS.get(suffix) !== node.kind) issues.push(`kind_suffix:${node.id}`)
   }
 
-  for (const node of clock.nodes) {
-    if (!byId.has(node.id)) continue
+  for (const node of byId.values()) {
+    const options = Array.isArray(node.options) ? node.options : []
+    if (node.options !== undefined && (!Array.isArray(node.options) || options.some(option => !option || typeof option !== 'object' || Array.isArray(option)))) {
+      issues.push(`options:${node.id}`)
+      continue
+    }
     const refs = new Set()
     if (node.inid !== undefined) refs.add(node.inid)
     if (node.control !== undefined) refs.add(node.control)
-    for (const option of node.options ?? []) {
+    for (const option of options) {
       if (node.kind === 'mux') {
         if (typeof option.source !== 'string' || !byId.has(option.source)) issues.push(`option_source:${node.id}:${String(option.value)}`)
         else refs.add(option.source)
@@ -376,15 +381,16 @@ function validateClockTree(clock) {
     for (const ref of refs) {
       if (!byId.has(ref)) issues.push(`missing_ref:${node.id}->${ref}`)
     }
-    if (node.kind === 'mux' && (!Array.isArray(node.options) || node.options.length === 0)) issues.push(`mux_options:${node.id}`)
+    if (node.kind === 'mux' && options.length === 0) issues.push(`mux_options:${node.id}`)
     if (node.kind === 'divider' || node.kind === 'multiplier') {
       if (node.inid === undefined) issues.push(`missing_input:${node.id}`)
     }
     if (node.kind !== 'source' && node.inid === undefined && !Array.isArray(node.options)) issues.push(`no_input:${node.id}`)
     if (node.kind === 'divider' || node.kind === 'multiplier') {
-      if (node.mode !== 'doubleUnlessDiv1' && node.fixedFactor === undefined && !Array.isArray(node.options)) issues.push(`no_factor:${node.id}`)
-      for (const option of node.options ?? []) {
-        if (typeof option.factor !== 'number' || !Number.isFinite(option.factor) || option.factor <= 0) issues.push(`factor:${node.id}:${String(option.value)}`)
+      if (node.fixedFactor !== undefined && (!Number.isFinite(node.fixedFactor) || node.fixedFactor <= 0)) issues.push(`fixed_factor:${node.id}`)
+      if (node.mode !== 'doubleUnlessDiv1' && node.fixedFactor === undefined && options.length === 0) issues.push(`no_factor:${node.id}`)
+      for (const option of options) {
+        if (!Number.isFinite(option.factor) || option.factor <= 0) issues.push(`factor:${node.id}:${String(option.value)}`)
       }
     }
     if (node.mode === 'doubleUnlessDiv1' && node.control === undefined) issues.push(`control_missing:${node.id}`)
@@ -395,7 +401,8 @@ function validateClockTree(clock) {
     }
     for (const variant of node.constraints?.variants ?? []) {
       for (const field of Object.keys(variant.requiredFields ?? {})) {
-        const owner = clock.nodes.find((candidate) => candidate.field === field && (candidate.options ?? []).some((option) => Number.isInteger(option.bit)))
+        const owner = clock.nodes.find((candidate) => candidate?.field === field &&
+          Array.isArray(candidate.options) && candidate.options.some((option) => Number.isInteger(option?.bit)))
         if (!owner) issues.push(`constraint_field:${node.id}:${field}`)
       }
     }
@@ -412,14 +419,45 @@ function validateClockTree(clock) {
     const node = byId.get(id)
     if (node) {
       const parents = []
-      if (node.inid) parents.push(node.inid)
-      for (const option of node.options ?? []) if (option.source) parents.push(option.source)
+      if (node.kind === 'mux') {
+        for (const option of Array.isArray(node.options) ? node.options : []) {
+          if (option?.source) parents.push(option.source)
+        }
+      } else if (node.inid) parents.push(node.inid)
       for (const parent of parents) if (byId.has(parent)) visit(parent)
     }
     state.set(id, 2)
   }
-  for (const node of clock.nodes) visit(node.id)
+  for (const id of byId.keys()) visit(id)
+  validateConsumerPaths(clock.consumerPaths, byId, issues)
   return issues
+}
+
+function validateConsumerPaths(paths, byId, issues) {
+  if (paths === undefined) return
+  if (!paths || typeof paths !== 'object' || Array.isArray(paths)) {
+    issues.push('consumer_paths')
+    return
+  }
+  for (const [instance, path] of Object.entries(paths)) {
+    if (!Array.isArray(path) || path.length === 0) {
+      issues.push(`consumer_path:${instance}`)
+      continue
+    }
+    for (const [index, id] of path.entries()) {
+      const node = byId.get(id)
+      if (!node) {
+        issues.push(`consumer_node:${instance}:${String(id)}`)
+        continue
+      }
+      const previous = path[index - 1]
+      if (index === 0 || !byId.has(previous)) continue
+      const connected = node.kind === 'mux'
+        ? Array.isArray(node.options) && node.options.some(option => option?.source === previous)
+        : node.inid === previous
+      if (!connected) issues.push(`consumer_edge:${instance}:${String(previous)}->${id}`)
+    }
+  }
 }
 
 function suffixOf(id) {

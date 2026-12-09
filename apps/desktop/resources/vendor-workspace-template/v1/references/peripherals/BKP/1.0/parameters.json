@@ -1,0 +1,80 @@
+{
+  "ipType": "BKP",
+  "profiles": {
+    "1.0": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "Activated": {
+              "label": "Activated",
+              "type": "boolean",
+              "templateInitial": false
+            },
+            "TamperEnable": {
+              "label": "Tamper Detection",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "TAMPER"
+              ],
+              "appliesWhen": {
+                "Activated": {
+                  "eq": true
+                }
+              }
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "parameters": {
+            "TamperTrigger": {
+              "label": "Tamper Trigger",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "low",
+                  "label": "Low level"
+                },
+                {
+                  "value": "high",
+                  "label": "High level"
+                }
+              ],
+              "templateInitial": "low",
+              "appliesWhen": {
+                "Activated": {
+                  "eq": true
+                },
+                "TamperEnable": {
+                  "eq": true
+                }
+              }
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    }
+  }
+}

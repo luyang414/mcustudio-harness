@@ -1,0 +1,236 @@
+{
+  "ipType": "SPI",
+  "profiles": {
+    "3.0": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "Mode": {
+              "label": "Mode",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "MASTER:2LINES",
+                  "label": "Full-Duplex Master",
+                  "signals": [
+                    "SCK",
+                    "MISO",
+                    "MOSI"
+                  ]
+                },
+                {
+                  "value": "SLAVE:2LINES",
+                  "label": "Full-Duplex Slave",
+                  "signals": [
+                    "SCK",
+                    "MISO",
+                    "MOSI"
+                  ]
+                },
+                {
+                  "value": "MASTER:1LINE",
+                  "label": "Half-Duplex Master",
+                  "signals": [
+                    "SCK",
+                    "MOSI"
+                  ]
+                },
+                {
+                  "value": "SLAVE:1LINE",
+                  "label": "Half-Duplex Slave",
+                  "signals": [
+                    "SCK",
+                    "MISO"
+                  ]
+                },
+                {
+                  "value": "MASTER:2LINESRXONLY",
+                  "label": "Receive Only Master",
+                  "signals": [
+                    "SCK",
+                    "MISO"
+                  ]
+                },
+                {
+                  "value": "SLAVE:2LINESRXONLY",
+                  "label": "Receive Only Slave",
+                  "signals": [
+                    "SCK",
+                    "MOSI"
+                  ]
+                },
+                {
+                  "value": "MASTER:2LINESTXONLY",
+                  "label": "Transmit Only Master",
+                  "signals": [
+                    "SCK",
+                    "MOSI"
+                  ]
+                },
+                {
+                  "value": "SLAVE:2LINESTXONLY",
+                  "label": "Transmit Only Slave",
+                  "signals": [
+                    "SCK",
+                    "MISO"
+                  ]
+                }
+              ],
+              "role": "mode",
+              "templateInitial": "disable"
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "parameters": {},
+          "groups": {
+            "BasicParameters": {
+              "label": "Basic Parameters",
+              "parameters": {
+                "FirstBit": {
+                  "label": "First Bit",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "MSB",
+                      "label": "MSB First"
+                    },
+                    {
+                      "value": "LSB",
+                      "label": "LSB First"
+                    }
+                  ],
+                  "templateInitial": "MSB"
+                },
+                "DataSize": {
+                  "label": "Frame bit num",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "8BIT",
+                      "label": "8 Bits"
+                    },
+                    {
+                      "value": "16BIT",
+                      "label": "16 Bits"
+                    }
+                  ],
+                  "templateInitial": "8BIT"
+                },
+                "FrameFormat": {
+                  "label": "Frame Format",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "Disable",
+                      "label": "Motorola"
+                    },
+                    {
+                      "value": "Enable",
+                      "label": "TI"
+                    }
+                  ],
+                  "templateInitial": "Disable"
+                }
+              }
+            },
+            "ClockParameters": {
+              "label": "Clock Parameters",
+              "parameters": {
+                "CLKPolarity": {
+                  "label": "Clock Polarity (CPOL)",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "Low",
+                      "label": "Low"
+                    },
+                    {
+                      "value": "High",
+                      "label": "High"
+                    }
+                  ]
+                },
+                "CLKPhase": {
+                  "label": "Clock Phase (CPHA)",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "1Edge",
+                      "label": "1 Edge"
+                    },
+                    {
+                      "value": "2Edge",
+                      "label": "2 Edge"
+                    }
+                  ],
+                  "templateInitial": "1Edge"
+                },
+                "SampleSelect": {
+                  "label": "Sample Select",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "disable",
+                      "label": "Half Cycle"
+                    },
+                    {
+                      "value": "enable",
+                      "label": "One Cycle"
+                    }
+                  ],
+                  "templateInitial": "disable"
+                }
+              }
+            },
+            "AdvancedParameters": {
+              "label": "Advanced Parameters",
+              "parameters": {
+                "CRCCalculation": {
+                  "label": "CRC Calculation",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "Disable",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "Enable",
+                      "label": "Enable"
+                    }
+                  ],
+                  "templateInitial": "Disable"
+                }
+              }
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    }
+  }
+}

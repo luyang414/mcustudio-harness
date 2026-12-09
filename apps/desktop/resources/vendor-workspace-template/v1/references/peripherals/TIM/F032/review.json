@@ -1,0 +1,7233 @@
+{
+  "ipType": "TIM",
+  "version": "F032",
+  "sources": [
+    {
+      "path": "v3/ips/TIM/ui/F032/advanced_tim1_8.cjs",
+      "sha256": "443a5d579a9719fa39af9dd5cb806a42a323e83450af4792eaece7d933aa5568"
+    },
+    {
+      "path": "v3/ips/TIM/ui/F032/general_tim14.cjs",
+      "sha256": "ea3648dc5e61fc8bba05a5335c2031323768923841d7a3e2170621ba5f743ad3"
+    },
+    {
+      "path": "v3/ips/TIM/ui/F032/general_tim15.cjs",
+      "sha256": "ec1c587e1db3a0cf1f051143a71fb24ae9906f18eb30ad52a696af44481976dd"
+    },
+    {
+      "path": "v3/ips/TIM/ui/F032/general_tim16_17.cjs",
+      "sha256": "a448143e82308917c9cf44724ba166c5019a7205c24e49774cf43da9bfef1b04"
+    },
+    {
+      "path": "v3/ips/TIM/ui/F032/general_tim2_3.cjs",
+      "sha256": "b89fd8cdbce4229530a4296f282d82630fd26d904a1ac4fb92cbb9120bdf2cec"
+    }
+  ],
+  "gaps": [
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "MODE.SlaveMode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "etr1",
+          "reset",
+          "gated",
+          "trigger",
+          "reset_trigger"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "MODE.TriggerSource",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "itr0",
+          "itr1",
+          "itr2",
+          "itr3",
+          "itr4",
+          "itr5",
+          "itr6",
+          "itr7",
+          "itr8",
+          "itr9",
+          "itr10",
+          "itr11",
+          "itr12",
+          "itr13",
+          "itr14",
+          "itr15",
+          "itr16",
+          "itr17",
+          "itr18",
+          {
+            "value": "etr1",
+            "signals": [
+              "ETR"
+            ]
+          },
+          {
+            "value": "ti1f_ed",
+            "signals": [
+              "CH1"
+            ]
+          },
+          {
+            "value": "ti1fp1",
+            "signals": [
+              {
+                "name": "CH1",
+                "sharedSignal": true
+              }
+            ]
+          },
+          {
+            "value": "ti2fp2",
+            "signals": [
+              {
+                "name": "CH2",
+                "sharedSignal": true
+              }
+            ]
+          },
+          "etr1_remap"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "MODE.ClockSource",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "internal",
+          {
+            "value": "clock_etr2",
+            "signals": [
+              "ETR"
+            ]
+          },
+          "clock_etr2_remap"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "MODE.Channel1",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          {
+            "value": "ic_direct",
+            "signals": [
+              {
+                "name": "CH1",
+                "sharedSignal": true
+              }
+            ]
+          },
+          "ic_direct_remap_common",
+          "ic_indirect",
+          "ic_trc",
+          "oc",
+          {
+            "value": "oc_ch",
+            "signals": [
+              "CH1"
+            ]
+          },
+          {
+            "value": "oc_chn",
+            "signals": [
+              "CH1N"
+            ]
+          },
+          {
+            "value": "oc_ch_chn",
+            "signals": [
+              "CH1",
+              "CH1N"
+            ]
+          },
+          "pwm",
+          {
+            "value": "pwm_ch",
+            "signals": [
+              "CH1"
+            ]
+          },
+          {
+            "value": "pwm_chn",
+            "signals": [
+              "CH1N"
+            ]
+          },
+          {
+            "value": "pwm_ch_chn",
+            "signals": [
+              "CH1",
+              "CH1N"
+            ]
+          },
+          {
+            "value": "forced_ch",
+            "signals": [
+              "CH1"
+            ]
+          },
+          {
+            "value": "forced_chn",
+            "signals": [
+              "CH1N"
+            ]
+          },
+          {
+            "value": "forced_ch_chn",
+            "signals": [
+              "CH1",
+              "CH1N"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "MODE.Channel2",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          {
+            "value": "ic_direct",
+            "signals": [
+              {
+                "name": "CH2",
+                "sharedSignal": true
+              }
+            ]
+          },
+          "ic_direct_remap_common",
+          "ic_indirect",
+          "ic_trc",
+          "oc",
+          {
+            "value": "oc_ch",
+            "signals": [
+              "CH2"
+            ]
+          },
+          {
+            "value": "oc_chn",
+            "signals": [
+              "CH2N"
+            ]
+          },
+          {
+            "value": "oc_ch_chn",
+            "signals": [
+              "CH2",
+              "CH2N"
+            ]
+          },
+          "pwm",
+          {
+            "value": "pwm_ch",
+            "signals": [
+              "CH2"
+            ]
+          },
+          {
+            "value": "pwm_chn",
+            "signals": [
+              "CH2N"
+            ]
+          },
+          {
+            "value": "pwm_ch_chn",
+            "signals": [
+              "CH2",
+              "CH2N"
+            ]
+          },
+          {
+            "value": "forced_ch",
+            "signals": [
+              "CH2"
+            ]
+          },
+          {
+            "value": "forced_chn",
+            "signals": [
+              "CH2N"
+            ]
+          },
+          {
+            "value": "forced_ch_chn",
+            "signals": [
+              "CH2",
+              "CH2N"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "MODE.Channel3",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          {
+            "value": "ic_direct",
+            "signals": [
+              "CH3"
+            ]
+          },
+          "ic_direct_remap_common",
+          "ic_indirect",
+          "ic_trc",
+          "oc",
+          {
+            "value": "oc_ch",
+            "signals": [
+              "CH3"
+            ]
+          },
+          {
+            "value": "oc_chn",
+            "signals": [
+              "CH3N"
+            ]
+          },
+          {
+            "value": "oc_ch_chn",
+            "signals": [
+              "CH3",
+              "CH3N"
+            ]
+          },
+          "pwm",
+          {
+            "value": "pwm_ch",
+            "signals": [
+              "CH3"
+            ]
+          },
+          {
+            "value": "pwm_chn",
+            "signals": [
+              "CH3N"
+            ]
+          },
+          {
+            "value": "pwm_ch_chn",
+            "signals": [
+              "CH3",
+              "CH3N"
+            ]
+          },
+          {
+            "value": "forced_ch",
+            "signals": [
+              "CH3"
+            ]
+          },
+          {
+            "value": "forced_chn",
+            "signals": [
+              "CH3N"
+            ]
+          },
+          {
+            "value": "forced_ch_chn",
+            "signals": [
+              "CH3",
+              "CH3N"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "MODE.Channel4",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          {
+            "value": "ic_direct",
+            "signals": [
+              "CH4"
+            ]
+          },
+          "ic_direct_remap_common",
+          "ic_indirect",
+          "ic_trc",
+          "oc",
+          {
+            "value": "oc_ch",
+            "signals": [
+              "CH4"
+            ]
+          },
+          "pwm",
+          {
+            "value": "pwm_ch",
+            "signals": [
+              "CH4"
+            ]
+          },
+          {
+            "value": "forced_ch",
+            "signals": [
+              "CH4"
+            ]
+          }
+        ],
+        "appliesWhen": {
+          "Activated": {
+            "notIn": [
+              false
+            ]
+          }
+        }
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "MODE.CombinedChannels",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          {
+            "value": "encoder",
+            "signals": [
+              "CH1",
+              "CH2"
+            ]
+          },
+          {
+            "value": "pwm_ch1",
+            "signals": [
+              "CH1"
+            ]
+          },
+          {
+            "value": "pwm_ch2",
+            "signals": [
+              "CH2"
+            ]
+          },
+          {
+            "value": "hall_sensor",
+            "signals": [
+              "CH1",
+              "CH2",
+              "CH3"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "MODE.ActiveBreakInput",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "checkbox",
+        "signals": [
+          "BKIN"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "MODE.UseETRAsClearingSource",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "io",
+          "remap"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "MODE.XORActivation",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "checkbox"
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.TriggerOutput.MasterSlaveMode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.TriggerOutput.TriggerEventSelection",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "reset",
+          "enable",
+          "update",
+          "oc1",
+          "oc1ref",
+          "oc2ref",
+          "oc3ref",
+          "oc4ref"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Trigger.TriggerPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "noninverted",
+          "inverted",
+          "rising",
+          "falling",
+          "bothedge"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Trigger.TriggerPrescaler",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "div1",
+          "div2",
+          "div4",
+          "div8"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Trigger.TriggerFilter",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": "0",
+        "max": "15"
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.ETRRemapConfig.ETRRemap",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "comp1",
+          "comp2",
+          "adc1_awd"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.BreakStateConfig.BreakState",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.BreakStateConfig.BreakPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "high",
+          "low"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.BreakStateConfig.BreakSourceConfiguration.DigitalInput",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.BreakStateConfig.BreakSourceConfiguration.DigitalInputPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "high",
+          "low"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.BreakStateConfig.BreakSourceConfiguration.BreakAFMode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "input",
+          "bidirectional"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.BreakStateConfig.BreakSourceConfiguration.BreakComp1Input",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.BreakStateConfig.BreakSourceConfiguration.BreakComp1InputPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "high",
+          "low"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.BreakStateConfig.BreakSourceConfiguration.BreakComp2Input",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.BreakStateConfig.BreakSourceConfiguration.BreakComp2InputPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "high",
+          "low"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.BreakOutputConfig.AutomaticOutputState",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.BreakOutputConfig.OffStateRunMode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.BreakOutputConfig.OffStateIdleMode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.BreakOutputConfig.LockConfiguration",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "off",
+          "level1",
+          "level2",
+          "level3"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.BreakOutputConfig.DeadTime",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": "0",
+        "max": "255"
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.ClearInput.ClearInputSource",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "etr",
+          "ocrefclr"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.ClearInput.ClearInputPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "noninverted",
+          "inverted"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.ClearInput.ClearInputPrescaler",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "div1",
+          "div2",
+          "div4",
+          "div8"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.ClearInput.ClearInputFilter",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": "0",
+        "max": "15"
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.ClearInput.Channel1_ClearChannel",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.ClearInput.Channel2_ClearChannel",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.ClearInput.Channel3_ClearChannel",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.ClearInput.Channel4_ClearChannel",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Encoder.EncoderMode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "ti1",
+          "ti2",
+          "ti12"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Encoder.Encoder_IC1Polarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "rising",
+          "falling"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Encoder.Encoder_IC1Selection",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "direct"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Encoder.Encoder_IC1Prescaler",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "div1",
+          "div2",
+          "div4",
+          "div8"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Encoder.Encoder_IC1Filter",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": "0",
+        "max": "15"
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Encoder.Encoder_IC2Polarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "rising",
+          "falling"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Encoder.Encoder_IC2Selection",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "direct"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Encoder.Encoder_IC2Prescaler",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "div1",
+          "div2",
+          "div4",
+          "div8"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Encoder.Encoder_IC2Filter",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": "0",
+        "max": "15"
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.PWMInputCH1.PWMInputCH1_InputTrigger",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "ti1fp1"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.PWMInputCH1.PWMInputCH1_SlaveModeController",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "reset"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.PWMInputCH1.PWMInputCH1_IC1Polarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "rising",
+          "falling"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.PWMInputCH1.PWMInputCH1_IC1Selection",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "direct"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.PWMInputCH1.PWMInputCH1_IC1Prescaler",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "div1"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.PWMInputCH1.PWMInputCH1_IC1Filter",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": "0",
+        "max": "15"
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.PWMInputCH1.PWMInputCH1_IC2Polarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "rising",
+          "falling"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.PWMInputCH1.PWMInputCH1_IC2Selection",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "indirect"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.PWMInputCH1.PWMInputCH1_IC2Prescaler",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "div1"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.PWMInputCH1.PWMInputCH1_IC2Filter",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": "0",
+        "max": "15"
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.PWMInputCH2.PWMInputCH2_InputTrigger",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "ti2fp2"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.PWMInputCH2.PWMInputCH2_SlaveModeController",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "reset"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.PWMInputCH2.PWMInputCH2_IC1Polarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "rising",
+          "falling"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.PWMInputCH2.PWMInputCH2_IC1Selection",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "indirect"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.PWMInputCH2.PWMInputCH2_IC1Prescaler",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "div1"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.PWMInputCH2.PWMInputCH2_IC1Filter",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": "0",
+        "max": "15"
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.PWMInputCH2.PWMInputCH2_IC2Polarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "rising",
+          "falling"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.PWMInputCH2.PWMInputCH2_IC2Selection",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "direct"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.PWMInputCH2.PWMInputCH2_IC2Prescaler",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "div1"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.PWMInputCH2.PWMInputCH2_IC2Filter",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": "0",
+        "max": "15"
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.HallSensor.HallSensor_PrescalerDivisionRatio",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "div1",
+          "div2",
+          "div4",
+          "div8"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.HallSensor.HallSensor_Polarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "rising",
+          "falling"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.HallSensor.HallSensor_InputFilter",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": "0",
+        "max": "15"
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.HallSensor.HallSensor_CommutationDelay",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": "0",
+        "max": "65535"
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel1_Dynamic.Channel1_RemapForTIM14",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "rtc",
+          "hse",
+          "mco"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel1_Dynamic.Channel1_PolaritySelection",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "rising",
+          "falling",
+          "both"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel1_Dynamic.Channel1_ICSelection",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "direct",
+          "indirect",
+          "trc"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel1_Dynamic.Channel1_PrescalerDivisionRatio",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "div1",
+          "div2",
+          "div4",
+          "div8"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel1_Dynamic.Channel1_InputFilter",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 15
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel1_Dynamic.Channel1_Mode_OC",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "timing",
+          "active",
+          "inactive",
+          "toggle",
+          "forced_active",
+          "forced_inactive"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel1_Dynamic.Channel1_Mode_PWM",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "pwm1",
+          "pwm2"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel1_Dynamic.Channel1_Mode_Forced",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "forced_active",
+          "forced_inactive"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel1_Dynamic.Channel1_Pulse",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 65535
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel1_Dynamic.Channel1_OutputComparePreload",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel1_Dynamic.Channel1_FastMode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel1_Dynamic.Channel1_CHPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "high",
+          "low"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel1_Dynamic.Channel1_CHNPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "high",
+          "low"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel1_Dynamic.Channel1_CHIdleState",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "reset",
+          "set"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel1_Dynamic.Channel1_CHNIdleState",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "reset",
+          "set"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel1_Dynamic.Channel1_RemapForTIM1",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel1_comp1",
+          "Channel1_comp2",
+          "Channel1_comp1",
+          "Channel1_comp2",
+          "Channel1_comp1",
+          "Channel1_comp2",
+          "Channel1_comp3",
+          "Channel1_comp4"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel1_Dynamic.Channel1_RemapForTIM2",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel1_comp1",
+          "Channel1_comp2",
+          "Channel1_comp3",
+          "Channel1_comp4"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel1_Dynamic.Channel1_RemapForTIM3",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel1_comp1",
+          "Channel1_comp2",
+          "Channel1_comp1",
+          "Channel1_comp2",
+          "Channel1_comp1",
+          "Channel1_comp2",
+          "Channel1_comp3",
+          "Channel1_comp4"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel1_Dynamic.Channel1_RemapForTIM4",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel1_comp1",
+          "Channel1_comp2",
+          "Channel1_comp3",
+          "Channel1_comp4"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel1_Dynamic.Channel1_RemapForTIM5",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel1_lsi",
+          "Channel1_comp1",
+          "Channel1_comp2",
+          "Channel1_comp3",
+          "Channel1_comp4",
+          "Channel1_lsi",
+          "Channel1_lse",
+          "Channel1_rtc_wut_trg"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel1_Dynamic.Channel1_RemapForTIM10",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel1_mco",
+          "Channel1_hse",
+          "Channel1_rtc"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel1_Dynamic.Channel1_RemapForTIM11",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel1_mco",
+          "Channel1_hse",
+          "Channel1_rtc"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel1_Dynamic.Channel1_RemapForTIM13",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel1_mco",
+          "Channel1_hse",
+          "Channel1_rtc",
+          "Channel1_mco",
+          "Channel1_hse_32",
+          "Channel1_lse",
+          "Channel1_lsi",
+          "Channel1_rtc_wut_trg",
+          "Channel1_hsi_16_256",
+          "Channel1_lse_css"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel1_Dynamic.Channel1_RemapForTIM15",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel1_comp1",
+          "Channel1_comp2",
+          "Channel1_comp1",
+          "Channel1_comp2"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel1_Dynamic.Channel1_RemapForTIM16",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel1_mco",
+          "Channel1_hse",
+          "Channel1_rtc",
+          "Channel1_lse",
+          "Channel1_lsi",
+          "Channel1_mco",
+          "Channel1_hse",
+          "Channel1_lsi",
+          "Channel1_mco",
+          "Channel1_hse",
+          "Channel1_lsi"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel1_Dynamic.Channel1_RemapForTIM17",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel1_mco",
+          "Channel1_hse",
+          "Channel1_rtc",
+          "Channel1_lse",
+          "Channel1_lsi",
+          "Channel1_mco",
+          "Channel1_hse",
+          "Channel1_lsi",
+          "Channel1_mco",
+          "Channel1_hse",
+          "Channel1_lsi"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel1_Dynamic.Channel1_RemapForTIM18",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel1_comp1",
+          "Channel1_comp2",
+          "Channel1_comp3",
+          "Channel1_comp4"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel1_Dynamic.Channel1_RemapForTIM19",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel1_mco",
+          "Channel1_hse",
+          "Channel1_rtc"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel2_Dynamic.Channel2_PolaritySelection",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "rising",
+          "falling",
+          "both"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel2_Dynamic.Channel2_ICSelection",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "direct",
+          "indirect",
+          "trc"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel2_Dynamic.Channel2_PrescalerDivisionRatio",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "div1",
+          "div2",
+          "div4",
+          "div8"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel2_Dynamic.Channel2_InputFilter",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 15
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel2_Dynamic.Channel2_Mode_OC",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "timing",
+          "active",
+          "inactive",
+          "toggle",
+          "forced_active",
+          "forced_inactive"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel2_Dynamic.Channel2_Mode_PWM",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "pwm1",
+          "pwm2"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel2_Dynamic.Channel2_Mode_Forced",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "forced_active",
+          "forced_inactive"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel2_Dynamic.Channel2_Pulse",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 65535
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel2_Dynamic.Channel2_OutputComparePreload",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel2_Dynamic.Channel2_FastMode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel2_Dynamic.Channel2_CHPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "high",
+          "low"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel2_Dynamic.Channel2_CHNPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "high",
+          "low"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel2_Dynamic.Channel2_CHIdleState",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "reset",
+          "set"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel2_Dynamic.Channel2_CHNIdleState",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "reset",
+          "set"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel2_Dynamic.Channel2_RemapForTIM1",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel2_comp1",
+          "Channel2_comp2",
+          "Channel2_comp1",
+          "Channel2_comp2"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel2_Dynamic.Channel2_RemapForTIM2",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel2_comp1",
+          "Channel2_comp2",
+          "Channel2_comp3",
+          "Channel2_comp4"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel2_Dynamic.Channel2_RemapForTIM3",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel2_comp1",
+          "Channel2_comp2",
+          "Channel2_comp1",
+          "Channel2_comp2",
+          "Channel2_comp1",
+          "Channel2_comp2",
+          "Channel2_comp3",
+          "Channel2_comp4"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel2_Dynamic.Channel2_RemapForTIM4",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel2_comp1",
+          "Channel2_comp2",
+          "Channel2_comp3",
+          "Channel2_comp4"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel2_Dynamic.Channel2_RemapForTIM5",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel2_comp1",
+          "Channel2_comp2",
+          "Channel2_comp3",
+          "Channel2_comp4"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel2_Dynamic.Channel2_RemapForTIM15",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel2_comp2",
+          "Channel2_comp3"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel2_Dynamic.Channel2_RemapForTIM18",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel2_comp1",
+          "Channel2_comp2",
+          "Channel2_comp3",
+          "Channel2_comp4"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel3_Dynamic.Channel3_PolaritySelection",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "rising",
+          "falling",
+          "both"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel3_Dynamic.Channel3_ICSelection",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "direct",
+          "indirect",
+          "trc"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel3_Dynamic.Channel3_PrescalerDivisionRatio",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "div1",
+          "div2",
+          "div4",
+          "div8"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel3_Dynamic.Channel3_InputFilter",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 15
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel3_Dynamic.Channel3_Mode_OC",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "timing",
+          "active",
+          "inactive",
+          "toggle",
+          "forced_active",
+          "forced_inactive"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel3_Dynamic.Channel3_Mode_PWM",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "pwm1",
+          "pwm2"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel3_Dynamic.Channel3_Mode_Forced",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "forced_active",
+          "forced_inactive"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel3_Dynamic.Channel3_Pulse",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 65535
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel3_Dynamic.Channel3_OutputComparePreload",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel3_Dynamic.Channel3_FastMode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel3_Dynamic.Channel3_CHPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "high",
+          "low"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel3_Dynamic.Channel3_CHNPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "high",
+          "low"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel3_Dynamic.Channel3_CHIdleState",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "reset",
+          "set"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel3_Dynamic.Channel3_CHNIdleState",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "reset",
+          "set"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel3_Dynamic.Channel3_RemapForTIM1",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel3_comp1",
+          "Channel3_comp2",
+          "Channel3_comp1",
+          "Channel3_comp2"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel3_Dynamic.Channel3_RemapForTIM2",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel3_comp4"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel3_Dynamic.Channel3_RemapForTIM3",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel3_comp1",
+          "Channel3_comp2",
+          "Channel3_comp1",
+          "Channel3_comp2",
+          "Channel3_comp3"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel3_Dynamic.Channel3_RemapForTIM4",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel3_comp2"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel4_Dynamic.Channel4_PolaritySelection",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "rising",
+          "falling",
+          "both"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel4_Dynamic.Channel4_ICSelection",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "direct",
+          "indirect",
+          "trc"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel4_Dynamic.Channel4_PrescalerDivisionRatio",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "div1",
+          "div2",
+          "div4",
+          "div8"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel4_Dynamic.Channel4_InputFilter",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 15
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel4_Dynamic.Channel4_Mode_OC",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "timing",
+          "active",
+          "inactive",
+          "toggle",
+          "forced_active",
+          "forced_inactive"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel4_Dynamic.Channel4_Mode_PWM",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "pwm1",
+          "pwm2"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel4_Dynamic.Channel4_Mode_Forced",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "forced_active",
+          "forced_inactive"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel4_Dynamic.Channel4_Pulse",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 65535
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel4_Dynamic.Channel4_OutputComparePreload",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel4_Dynamic.Channel4_FastMode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel4_Dynamic.Channel4_CHPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "high",
+          "low"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel4_Dynamic.Channel4_CHNPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "high",
+          "low"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel4_Dynamic.Channel4_CHIdleState",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "reset",
+          "set"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel4_Dynamic.Channel4_CHNIdleState",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "reset",
+          "set"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel4_Dynamic.Channel4_RemapForTIM1",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel4_comp1",
+          "Channel4_comp2",
+          "Channel4_comp1",
+          "Channel4_comp2"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel4_Dynamic.Channel4_RemapForTIM2",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel4_comp1",
+          "Channel4_comp2"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel4_Dynamic.Channel4_RemapForTIM3",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel4_comp1",
+          "Channel4_comp2",
+          "Channel4_comp1",
+          "Channel4_comp2"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel4_Dynamic.Channel4_RemapForTIM4",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel4_comp3"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel5_Dynamic.Channel5_PolaritySelection",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "rising",
+          "falling",
+          "both"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel5_Dynamic.Channel5_ICSelection",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "direct",
+          "indirect",
+          "trc"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel5_Dynamic.Channel5_PrescalerDivisionRatio",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "div1",
+          "div2",
+          "div4",
+          "div8"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel5_Dynamic.Channel5_InputFilter",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 15
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel5_Dynamic.Channel5_Mode_OC",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "timing",
+          "active",
+          "inactive",
+          "toggle",
+          "forced_active",
+          "forced_inactive"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel5_Dynamic.Channel5_Mode_PWM",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "pwm1",
+          "pwm2"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel5_Dynamic.Channel5_Mode_Forced",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "forced_active",
+          "forced_inactive"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel5_Dynamic.Channel5_Pulse",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 65535
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel5_Dynamic.Channel5_OutputComparePreload",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel5_Dynamic.Channel5_FastMode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel5_Dynamic.Channel5_CHPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "high",
+          "low"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel5_Dynamic.Channel5_CHNPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "high",
+          "low"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel5_Dynamic.Channel5_CHIdleState",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "reset",
+          "set"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel5_Dynamic.Channel5_CHNIdleState",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "reset",
+          "set"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel6_Dynamic.Channel6_PolaritySelection",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "rising",
+          "falling",
+          "both"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel6_Dynamic.Channel6_ICSelection",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "direct",
+          "indirect",
+          "trc"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel6_Dynamic.Channel6_PrescalerDivisionRatio",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "div1",
+          "div2",
+          "div4",
+          "div8"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel6_Dynamic.Channel6_InputFilter",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 15
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel6_Dynamic.Channel6_Mode_OC",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "timing",
+          "active",
+          "inactive",
+          "toggle",
+          "forced_active",
+          "forced_inactive"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel6_Dynamic.Channel6_Mode_PWM",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "pwm1",
+          "pwm2"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel6_Dynamic.Channel6_Mode_Forced",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "forced_active",
+          "forced_inactive"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel6_Dynamic.Channel6_Pulse",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 65535
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel6_Dynamic.Channel6_OutputComparePreload",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel6_Dynamic.Channel6_FastMode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel6_Dynamic.Channel6_CHPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "high",
+          "low"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel6_Dynamic.Channel6_CHNPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "high",
+          "low"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel6_Dynamic.Channel6_CHIdleState",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "reset",
+          "set"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Channel6_Dynamic.Channel6_CHNIdleState",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "reset",
+          "set"
+        ]
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "MODE.Channel5",
+      "reason": "unavailable_dependency",
+      "dependencies": [
+        "Activated"
+      ],
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "oc",
+          "pwm",
+          "forced"
+        ],
+        "appliesWhen": {
+          "Activated": {
+            "notIn": [
+              false
+            ]
+          }
+        }
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "MODE.Channel6",
+      "reason": "unavailable_dependency",
+      "dependencies": [
+        "Activated"
+      ],
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "oc",
+          "pwm",
+          "forced"
+        ],
+        "appliesWhen": {
+          "Activated": {
+            "notIn": [
+              false
+            ]
+          }
+        }
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Clock.ClockFilter",
+      "reason": "unavailable_dependency",
+      "dependencies": [
+        "ClockSource"
+      ],
+      "shape": {
+        "type": "input",
+        "min": "0",
+        "max": "15",
+        "appliesWhen": {
+          "ClockSource": {
+            "in": [
+              "clock_etr2",
+              "clock_etr2_remap"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Clock.ClockPolarity",
+      "reason": "unavailable_dependency",
+      "dependencies": [
+        "ClockSource"
+      ],
+      "shape": {
+        "type": "select",
+        "options": [
+          "inverted",
+          "noninverted"
+        ],
+        "appliesWhen": {
+          "ClockSource": {
+            "in": [
+              "clock_etr2",
+              "clock_etr2_remap"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "profile": "F032/advanced_tim1_8",
+      "field": "Parameter.Clock.ClockPrescaler",
+      "reason": "unavailable_dependency",
+      "dependencies": [
+        "ClockSource"
+      ],
+      "shape": {
+        "type": "select",
+        "options": [
+          "div1",
+          "div2",
+          "div4",
+          "div8"
+        ],
+        "appliesWhen": {
+          "ClockSource": {
+            "in": [
+              "clock_etr2",
+              "clock_etr2_remap"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "profile": "F032/general_tim14",
+      "field": "MODE.Channel1",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          {
+            "value": "ic_direct",
+            "signals": [
+              "CH1"
+            ]
+          },
+          "ic_direct_remap",
+          "oc",
+          {
+            "value": "oc_ch",
+            "signals": [
+              "CH1"
+            ]
+          },
+          "pwm",
+          {
+            "value": "pwm_ch",
+            "signals": [
+              "CH1"
+            ]
+          },
+          {
+            "value": "forced_ch",
+            "signals": [
+              "CH1"
+            ]
+          }
+        ],
+        "appliesWhen": {
+          "Activated": {
+            "eq": true
+          }
+        }
+      }
+    },
+    {
+      "profile": "F032/general_tim14",
+      "field": "Parameter.Channel1_Dynamic.Channel1_RemapForTIM14",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "rtc",
+          "hse",
+          "mco"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim14",
+      "field": "Parameter.Channel1_Dynamic.Channel1_PolaritySelection",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "rising",
+          "falling",
+          "both"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim14",
+      "field": "Parameter.Channel1_Dynamic.Channel1_ICSelection",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "direct",
+          "indirect",
+          "trc"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim14",
+      "field": "Parameter.Channel1_Dynamic.Channel1_PrescalerDivisionRatio",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "div1",
+          "div2",
+          "div4",
+          "div8"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim14",
+      "field": "Parameter.Channel1_Dynamic.Channel1_InputFilter",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 15
+      }
+    },
+    {
+      "profile": "F032/general_tim14",
+      "field": "Parameter.Channel1_Dynamic.Channel1_Mode_OC",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "timing",
+          "active",
+          "inactive",
+          "toggle",
+          "forced_active",
+          "forced_inactive"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim14",
+      "field": "Parameter.Channel1_Dynamic.Channel1_Mode_PWM",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "pwm1",
+          "pwm2"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim14",
+      "field": "Parameter.Channel1_Dynamic.Channel1_Mode_Forced",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "forced_active",
+          "forced_inactive"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim14",
+      "field": "Parameter.Channel1_Dynamic.Channel1_Pulse",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 65535
+      }
+    },
+    {
+      "profile": "F032/general_tim14",
+      "field": "Parameter.Channel1_Dynamic.Channel1_OutputComparePreload",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim14",
+      "field": "Parameter.Channel1_Dynamic.Channel1_FastMode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim14",
+      "field": "Parameter.Channel1_Dynamic.Channel1_CHPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "high",
+          "low"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim14",
+      "field": "Parameter.Channel1_Dynamic.Channel1_CHNPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "high",
+          "low"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim14",
+      "field": "Parameter.Channel1_Dynamic.Channel1_CHIdleState",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "reset",
+          "set"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim14",
+      "field": "Parameter.Channel1_Dynamic.Channel1_CHNIdleState",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "reset",
+          "set"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "MODE.SlaveMode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "etr1",
+          "reset",
+          "gated",
+          "trigger"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "MODE.TriggerSource",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "itr0",
+          "itr1",
+          "itr2",
+          "itr3",
+          "itr4",
+          "itr5",
+          "itr6",
+          "itr7",
+          "itr8",
+          "itr9",
+          "itr10",
+          "itr11",
+          "itr12",
+          "itr13",
+          "itr14",
+          "itr15",
+          "itr16",
+          "itr17",
+          "itr18",
+          {
+            "value": "ti1f_ed",
+            "signals": [
+              "CH1"
+            ]
+          },
+          {
+            "value": "ti1fp1",
+            "signals": [
+              {
+                "name": "CH1",
+                "sharedSignal": true
+              }
+            ]
+          },
+          {
+            "value": "ti2fp2",
+            "signals": [
+              {
+                "name": "CH2",
+                "sharedSignal": true
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "MODE.ClockSource",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "internal"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "MODE.Channel1",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          {
+            "value": "ic_direct",
+            "signals": [
+              {
+                "name": "CH1",
+                "sharedSignal": true
+              }
+            ]
+          },
+          "ic_direct_remap_common",
+          "ic_indirect",
+          "ic_trc",
+          "oc",
+          {
+            "value": "oc_ch",
+            "signals": [
+              "CH1"
+            ]
+          },
+          {
+            "value": "oc_chn",
+            "signals": [
+              "CH1N"
+            ]
+          },
+          {
+            "value": "oc_ch_chn",
+            "signals": [
+              "CH1",
+              "CH1N"
+            ]
+          },
+          "pwm",
+          {
+            "value": "pwm_ch",
+            "signals": [
+              "CH1"
+            ]
+          },
+          {
+            "value": "pwm_chn",
+            "signals": [
+              "CH1N"
+            ]
+          },
+          {
+            "value": "pwm_ch_chn",
+            "signals": [
+              "CH1",
+              "CH1N"
+            ]
+          },
+          {
+            "value": "forced_ch",
+            "signals": [
+              "CH1"
+            ]
+          },
+          {
+            "value": "forced_chn",
+            "signals": [
+              "CH1N"
+            ]
+          },
+          {
+            "value": "forced_ch_chn",
+            "signals": [
+              "CH1",
+              "CH1N"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "MODE.Channel2",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          {
+            "value": "ic_direct",
+            "signals": [
+              {
+                "name": "CH2",
+                "sharedSignal": true
+              }
+            ]
+          },
+          "ic_direct_remap_common",
+          "ic_indirect",
+          "ic_trc",
+          "oc",
+          {
+            "value": "oc_ch",
+            "signals": [
+              "CH2"
+            ]
+          },
+          "pwm",
+          {
+            "value": "pwm_ch",
+            "signals": [
+              "CH2"
+            ]
+          },
+          {
+            "value": "forced_ch",
+            "signals": [
+              "CH2"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "MODE.CombinedChannels",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          {
+            "value": "pwm_ch1",
+            "signals": [
+              "CH1"
+            ]
+          },
+          {
+            "value": "pwm_ch2",
+            "signals": [
+              "CH2"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "MODE.ActiveBreakInput",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "checkbox",
+        "signals": [
+          "BKIN"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.TriggerOutput.MasterSlaveMode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.TriggerOutput.TriggerEventSelection",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "reset",
+          "enable",
+          "update",
+          "oc1",
+          "oc1ref",
+          "oc2ref",
+          "oc3ref",
+          "oc4ref"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Trigger.TriggerPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "noninverted",
+          "inverted",
+          "rising",
+          "falling",
+          "bothedge"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Trigger.TriggerPrescaler",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "div1",
+          "div2",
+          "div4",
+          "div8"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Trigger.TriggerFilter",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": "0",
+        "max": "15"
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.BreakStateConfig.BreakState",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.BreakStateConfig.BreakPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "high",
+          "low"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.BreakStateConfig.BreakSourceConfiguration.DigitalInput",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.BreakStateConfig.BreakSourceConfiguration.DigitalInputPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "high",
+          "low"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.BreakStateConfig.BreakSourceConfiguration.BreakAFMode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "input",
+          "bidirectional"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.BreakStateConfig.BreakSourceConfiguration.BreakComp1Input",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.BreakStateConfig.BreakSourceConfiguration.BreakComp1InputPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "high",
+          "low"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.BreakStateConfig.BreakSourceConfiguration.BreakComp2Input",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.BreakStateConfig.BreakSourceConfiguration.BreakComp2InputPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "high",
+          "low"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.BreakOutputConfig.AutomaticOutputState",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.BreakOutputConfig.OffStateRunMode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.BreakOutputConfig.OffStateIdleMode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.BreakOutputConfig.LockConfiguration",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "off",
+          "level1",
+          "level2",
+          "level3"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.BreakOutputConfig.DeadTime",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": "0",
+        "max": "255"
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Encoder.EncoderMode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "ti1",
+          "ti2",
+          "ti12"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Encoder.Encoder_IC1Polarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "rising",
+          "falling"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Encoder.Encoder_IC1Selection",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "direct"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Encoder.Encoder_IC1Prescaler",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "div1",
+          "div2",
+          "div4",
+          "div8"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Encoder.Encoder_IC1Filter",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": "0",
+        "max": "15"
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Encoder.Encoder_IC2Polarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "rising",
+          "falling"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Encoder.Encoder_IC2Selection",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "direct"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Encoder.Encoder_IC2Prescaler",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "div1",
+          "div2",
+          "div4",
+          "div8"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Encoder.Encoder_IC2Filter",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": "0",
+        "max": "15"
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.PWMInputCH1.PWMInputCH1_InputTrigger",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "ti1fp1"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.PWMInputCH1.PWMInputCH1_SlaveModeController",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "reset"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.PWMInputCH1.PWMInputCH1_IC1Polarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "rising",
+          "falling"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.PWMInputCH1.PWMInputCH1_IC1Selection",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "direct"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.PWMInputCH1.PWMInputCH1_IC1Prescaler",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "div1"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.PWMInputCH1.PWMInputCH1_IC1Filter",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": "0",
+        "max": "15"
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.PWMInputCH1.PWMInputCH1_IC2Polarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "rising",
+          "falling"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.PWMInputCH1.PWMInputCH1_IC2Selection",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "indirect"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.PWMInputCH1.PWMInputCH1_IC2Prescaler",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "div1"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.PWMInputCH1.PWMInputCH1_IC2Filter",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": "0",
+        "max": "15"
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.PWMInputCH2.PWMInputCH2_InputTrigger",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "ti2fp2"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.PWMInputCH2.PWMInputCH2_SlaveModeController",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "reset"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.PWMInputCH2.PWMInputCH2_IC1Polarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "rising",
+          "falling"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.PWMInputCH2.PWMInputCH2_IC1Selection",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "indirect"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.PWMInputCH2.PWMInputCH2_IC1Prescaler",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "div1"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.PWMInputCH2.PWMInputCH2_IC1Filter",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": "0",
+        "max": "15"
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.PWMInputCH2.PWMInputCH2_IC2Polarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "rising",
+          "falling"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.PWMInputCH2.PWMInputCH2_IC2Selection",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "direct"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.PWMInputCH2.PWMInputCH2_IC2Prescaler",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "div1"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.PWMInputCH2.PWMInputCH2_IC2Filter",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": "0",
+        "max": "15"
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.HallSensor.HallSensor_PrescalerDivisionRatio",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "div1",
+          "div2",
+          "div4",
+          "div8"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.HallSensor.HallSensor_Polarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "rising",
+          "falling"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.HallSensor.HallSensor_InputFilter",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": "0",
+        "max": "15"
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.HallSensor.HallSensor_CommutationDelay",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": "0",
+        "max": "65535"
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Channel1_Dynamic.Channel1_RemapForTIM14",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "rtc",
+          "hse",
+          "mco"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Channel1_Dynamic.Channel1_PolaritySelection",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "rising",
+          "falling",
+          "both"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Channel1_Dynamic.Channel1_ICSelection",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "direct",
+          "indirect",
+          "trc"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Channel1_Dynamic.Channel1_PrescalerDivisionRatio",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "div1",
+          "div2",
+          "div4",
+          "div8"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Channel1_Dynamic.Channel1_InputFilter",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 15
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Channel1_Dynamic.Channel1_Mode_OC",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "timing",
+          "active",
+          "inactive",
+          "toggle",
+          "forced_active",
+          "forced_inactive"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Channel1_Dynamic.Channel1_Mode_PWM",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "pwm1",
+          "pwm2"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Channel1_Dynamic.Channel1_Mode_Forced",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "forced_active",
+          "forced_inactive"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Channel1_Dynamic.Channel1_Pulse",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 65535
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Channel1_Dynamic.Channel1_OutputComparePreload",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Channel1_Dynamic.Channel1_FastMode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Channel1_Dynamic.Channel1_CHPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "high",
+          "low"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Channel1_Dynamic.Channel1_CHNPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "high",
+          "low"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Channel1_Dynamic.Channel1_CHIdleState",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "reset",
+          "set"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Channel1_Dynamic.Channel1_CHNIdleState",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "reset",
+          "set"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Channel1_Dynamic.Channel1_RemapForTIM1",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel1_comp1",
+          "Channel1_comp2",
+          "Channel1_comp1",
+          "Channel1_comp2",
+          "Channel1_comp1",
+          "Channel1_comp2",
+          "Channel1_comp3",
+          "Channel1_comp4"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Channel1_Dynamic.Channel1_RemapForTIM2",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel1_comp1",
+          "Channel1_comp2",
+          "Channel1_comp3",
+          "Channel1_comp4"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Channel1_Dynamic.Channel1_RemapForTIM3",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel1_comp1",
+          "Channel1_comp2",
+          "Channel1_comp1",
+          "Channel1_comp2",
+          "Channel1_comp1",
+          "Channel1_comp2",
+          "Channel1_comp3",
+          "Channel1_comp4"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Channel1_Dynamic.Channel1_RemapForTIM4",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel1_comp1",
+          "Channel1_comp2",
+          "Channel1_comp3",
+          "Channel1_comp4"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Channel1_Dynamic.Channel1_RemapForTIM5",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel1_lsi",
+          "Channel1_comp1",
+          "Channel1_comp2",
+          "Channel1_comp3",
+          "Channel1_comp4",
+          "Channel1_lsi",
+          "Channel1_lse",
+          "Channel1_rtc_wut_trg"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Channel1_Dynamic.Channel1_RemapForTIM10",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel1_mco",
+          "Channel1_hse",
+          "Channel1_rtc"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Channel1_Dynamic.Channel1_RemapForTIM11",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel1_mco",
+          "Channel1_hse",
+          "Channel1_rtc"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Channel1_Dynamic.Channel1_RemapForTIM13",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel1_mco",
+          "Channel1_hse",
+          "Channel1_rtc",
+          "Channel1_mco",
+          "Channel1_hse_32",
+          "Channel1_lse",
+          "Channel1_lsi",
+          "Channel1_rtc_wut_trg",
+          "Channel1_hsi_16_256",
+          "Channel1_lse_css"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Channel1_Dynamic.Channel1_RemapForTIM15",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel1_comp1",
+          "Channel1_comp2",
+          "Channel1_comp1",
+          "Channel1_comp2"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Channel1_Dynamic.Channel1_RemapForTIM16",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel1_mco",
+          "Channel1_hse",
+          "Channel1_rtc",
+          "Channel1_lse",
+          "Channel1_lsi",
+          "Channel1_mco",
+          "Channel1_hse",
+          "Channel1_lsi",
+          "Channel1_mco",
+          "Channel1_hse",
+          "Channel1_lsi"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Channel1_Dynamic.Channel1_RemapForTIM17",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel1_mco",
+          "Channel1_hse",
+          "Channel1_rtc",
+          "Channel1_lse",
+          "Channel1_lsi",
+          "Channel1_mco",
+          "Channel1_hse",
+          "Channel1_lsi",
+          "Channel1_mco",
+          "Channel1_hse",
+          "Channel1_lsi"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Channel1_Dynamic.Channel1_RemapForTIM18",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel1_comp1",
+          "Channel1_comp2",
+          "Channel1_comp3",
+          "Channel1_comp4"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Channel1_Dynamic.Channel1_RemapForTIM19",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel1_mco",
+          "Channel1_hse",
+          "Channel1_rtc"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Channel2_Dynamic.Channel2_PolaritySelection",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "rising",
+          "falling",
+          "both"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Channel2_Dynamic.Channel2_ICSelection",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "direct",
+          "indirect",
+          "trc"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Channel2_Dynamic.Channel2_PrescalerDivisionRatio",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "div1",
+          "div2",
+          "div4",
+          "div8"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Channel2_Dynamic.Channel2_InputFilter",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 15
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Channel2_Dynamic.Channel2_Mode_OC",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "timing",
+          "active",
+          "inactive",
+          "toggle",
+          "forced_active",
+          "forced_inactive"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Channel2_Dynamic.Channel2_Mode_PWM",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "pwm1",
+          "pwm2"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Channel2_Dynamic.Channel2_Mode_Forced",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "forced_active",
+          "forced_inactive"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Channel2_Dynamic.Channel2_Pulse",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 65535
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Channel2_Dynamic.Channel2_OutputComparePreload",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Channel2_Dynamic.Channel2_FastMode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Channel2_Dynamic.Channel2_CHPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "high",
+          "low"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Channel2_Dynamic.Channel2_CHIdleState",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "reset",
+          "set"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Channel2_Dynamic.Channel2_RemapForTIM1",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel2_comp1",
+          "Channel2_comp2",
+          "Channel2_comp1",
+          "Channel2_comp2"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Channel2_Dynamic.Channel2_RemapForTIM2",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel2_comp1",
+          "Channel2_comp2",
+          "Channel2_comp3",
+          "Channel2_comp4"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Channel2_Dynamic.Channel2_RemapForTIM3",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel2_comp1",
+          "Channel2_comp2",
+          "Channel2_comp1",
+          "Channel2_comp2",
+          "Channel2_comp1",
+          "Channel2_comp2",
+          "Channel2_comp3",
+          "Channel2_comp4"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Channel2_Dynamic.Channel2_RemapForTIM4",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel2_comp1",
+          "Channel2_comp2",
+          "Channel2_comp3",
+          "Channel2_comp4"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Channel2_Dynamic.Channel2_RemapForTIM5",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel2_comp1",
+          "Channel2_comp2",
+          "Channel2_comp3",
+          "Channel2_comp4"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Channel2_Dynamic.Channel2_RemapForTIM15",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel2_comp2",
+          "Channel2_comp3"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim15",
+      "field": "Parameter.Channel2_Dynamic.Channel2_RemapForTIM18",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel2_comp1",
+          "Channel2_comp2",
+          "Channel2_comp3",
+          "Channel2_comp4"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim16_17",
+      "field": "MODE.Channel1",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          {
+            "value": "ic_direct",
+            "signals": [
+              {
+                "name": "CH1",
+                "sharedSignal": true
+              }
+            ]
+          },
+          "ic_direct_remap_common",
+          "ic_indirect",
+          "ic_trc",
+          "oc",
+          {
+            "value": "oc_ch",
+            "signals": [
+              "CH1"
+            ]
+          },
+          {
+            "value": "oc_chn",
+            "signals": [
+              "CH1N"
+            ]
+          },
+          {
+            "value": "oc_ch_chn",
+            "signals": [
+              "CH1",
+              "CH1N"
+            ]
+          },
+          "pwm",
+          {
+            "value": "pwm_ch",
+            "signals": [
+              "CH1"
+            ]
+          },
+          {
+            "value": "pwm_chn",
+            "signals": [
+              "CH1N"
+            ]
+          },
+          {
+            "value": "pwm_ch_chn",
+            "signals": [
+              "CH1",
+              "CH1N"
+            ]
+          },
+          {
+            "value": "forced_ch",
+            "signals": [
+              "CH1"
+            ]
+          },
+          {
+            "value": "forced_chn",
+            "signals": [
+              "CH1N"
+            ]
+          },
+          {
+            "value": "forced_ch_chn",
+            "signals": [
+              "CH1",
+              "CH1N"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim16_17",
+      "field": "MODE.ActiveBreakInput",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "checkbox",
+        "signals": [
+          "BKIN"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim16_17",
+      "field": "Parameter.BreakStateConfig.BreakState",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim16_17",
+      "field": "Parameter.BreakStateConfig.BreakPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "high",
+          "low"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim16_17",
+      "field": "Parameter.BreakStateConfig.BreakSourceConfiguration.DigitalInput",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim16_17",
+      "field": "Parameter.BreakStateConfig.BreakSourceConfiguration.DigitalInputPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "high",
+          "low"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim16_17",
+      "field": "Parameter.BreakStateConfig.BreakSourceConfiguration.BreakAFMode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "input",
+          "bidirectional"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim16_17",
+      "field": "Parameter.BreakStateConfig.BreakSourceConfiguration.BreakComp1Input",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim16_17",
+      "field": "Parameter.BreakStateConfig.BreakSourceConfiguration.BreakComp1InputPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "high",
+          "low"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim16_17",
+      "field": "Parameter.BreakStateConfig.BreakSourceConfiguration.BreakComp2Input",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim16_17",
+      "field": "Parameter.BreakStateConfig.BreakSourceConfiguration.BreakComp2InputPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "high",
+          "low"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim16_17",
+      "field": "Parameter.BreakOutputConfig.AutomaticOutputState",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim16_17",
+      "field": "Parameter.BreakOutputConfig.OffStateRunMode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim16_17",
+      "field": "Parameter.BreakOutputConfig.OffStateIdleMode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim16_17",
+      "field": "Parameter.BreakOutputConfig.LockConfiguration",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "off",
+          "level1",
+          "level2",
+          "level3"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim16_17",
+      "field": "Parameter.BreakOutputConfig.DeadTime",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": "0",
+        "max": "255"
+      }
+    },
+    {
+      "profile": "F032/general_tim16_17",
+      "field": "Parameter.Channel1_Dynamic.Channel1_RemapForTIM14",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "rtc",
+          "hse",
+          "mco"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim16_17",
+      "field": "Parameter.Channel1_Dynamic.Channel1_PolaritySelection",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "rising",
+          "falling",
+          "both"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim16_17",
+      "field": "Parameter.Channel1_Dynamic.Channel1_ICSelection",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "direct",
+          "indirect",
+          "trc"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim16_17",
+      "field": "Parameter.Channel1_Dynamic.Channel1_PrescalerDivisionRatio",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "div1",
+          "div2",
+          "div4",
+          "div8"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim16_17",
+      "field": "Parameter.Channel1_Dynamic.Channel1_InputFilter",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 15
+      }
+    },
+    {
+      "profile": "F032/general_tim16_17",
+      "field": "Parameter.Channel1_Dynamic.Channel1_Mode_OC",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "timing",
+          "active",
+          "inactive",
+          "toggle",
+          "forced_active",
+          "forced_inactive"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim16_17",
+      "field": "Parameter.Channel1_Dynamic.Channel1_Mode_PWM",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "pwm1",
+          "pwm2"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim16_17",
+      "field": "Parameter.Channel1_Dynamic.Channel1_Mode_Forced",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "forced_active",
+          "forced_inactive"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim16_17",
+      "field": "Parameter.Channel1_Dynamic.Channel1_Pulse",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 65535
+      }
+    },
+    {
+      "profile": "F032/general_tim16_17",
+      "field": "Parameter.Channel1_Dynamic.Channel1_OutputComparePreload",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim16_17",
+      "field": "Parameter.Channel1_Dynamic.Channel1_FastMode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim16_17",
+      "field": "Parameter.Channel1_Dynamic.Channel1_CHPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "high",
+          "low"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim16_17",
+      "field": "Parameter.Channel1_Dynamic.Channel1_CHNPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "high",
+          "low"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim16_17",
+      "field": "Parameter.Channel1_Dynamic.Channel1_CHIdleState",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "reset",
+          "set"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim16_17",
+      "field": "Parameter.Channel1_Dynamic.Channel1_CHNIdleState",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "reset",
+          "set"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim16_17",
+      "field": "Parameter.Channel1_Dynamic.Channel1_RemapForTIM1",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel1_comp1",
+          "Channel1_comp2",
+          "Channel1_comp1",
+          "Channel1_comp2",
+          "Channel1_comp1",
+          "Channel1_comp2",
+          "Channel1_comp3",
+          "Channel1_comp4"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim16_17",
+      "field": "Parameter.Channel1_Dynamic.Channel1_RemapForTIM2",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel1_comp1",
+          "Channel1_comp2",
+          "Channel1_comp3",
+          "Channel1_comp4"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim16_17",
+      "field": "Parameter.Channel1_Dynamic.Channel1_RemapForTIM3",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel1_comp1",
+          "Channel1_comp2",
+          "Channel1_comp1",
+          "Channel1_comp2",
+          "Channel1_comp1",
+          "Channel1_comp2",
+          "Channel1_comp3",
+          "Channel1_comp4"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim16_17",
+      "field": "Parameter.Channel1_Dynamic.Channel1_RemapForTIM4",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel1_comp1",
+          "Channel1_comp2",
+          "Channel1_comp3",
+          "Channel1_comp4"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim16_17",
+      "field": "Parameter.Channel1_Dynamic.Channel1_RemapForTIM5",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel1_lsi",
+          "Channel1_comp1",
+          "Channel1_comp2",
+          "Channel1_comp3",
+          "Channel1_comp4",
+          "Channel1_lsi",
+          "Channel1_lse",
+          "Channel1_rtc_wut_trg"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim16_17",
+      "field": "Parameter.Channel1_Dynamic.Channel1_RemapForTIM10",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel1_mco",
+          "Channel1_hse",
+          "Channel1_rtc"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim16_17",
+      "field": "Parameter.Channel1_Dynamic.Channel1_RemapForTIM11",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel1_mco",
+          "Channel1_hse",
+          "Channel1_rtc"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim16_17",
+      "field": "Parameter.Channel1_Dynamic.Channel1_RemapForTIM13",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel1_mco",
+          "Channel1_hse",
+          "Channel1_rtc",
+          "Channel1_mco",
+          "Channel1_hse_32",
+          "Channel1_lse",
+          "Channel1_lsi",
+          "Channel1_rtc_wut_trg",
+          "Channel1_hsi_16_256",
+          "Channel1_lse_css"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim16_17",
+      "field": "Parameter.Channel1_Dynamic.Channel1_RemapForTIM15",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel1_comp1",
+          "Channel1_comp2",
+          "Channel1_comp1",
+          "Channel1_comp2"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim16_17",
+      "field": "Parameter.Channel1_Dynamic.Channel1_RemapForTIM16",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel1_mco",
+          "Channel1_hse",
+          "Channel1_rtc",
+          "Channel1_lse",
+          "Channel1_lsi",
+          "Channel1_mco",
+          "Channel1_hse",
+          "Channel1_lsi",
+          "Channel1_mco",
+          "Channel1_hse",
+          "Channel1_lsi"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim16_17",
+      "field": "Parameter.Channel1_Dynamic.Channel1_RemapForTIM17",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel1_mco",
+          "Channel1_hse",
+          "Channel1_rtc",
+          "Channel1_lse",
+          "Channel1_lsi",
+          "Channel1_mco",
+          "Channel1_hse",
+          "Channel1_lsi",
+          "Channel1_mco",
+          "Channel1_hse",
+          "Channel1_lsi"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim16_17",
+      "field": "Parameter.Channel1_Dynamic.Channel1_RemapForTIM18",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel1_comp1",
+          "Channel1_comp2",
+          "Channel1_comp3",
+          "Channel1_comp4"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim16_17",
+      "field": "Parameter.Channel1_Dynamic.Channel1_RemapForTIM19",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel1_mco",
+          "Channel1_hse",
+          "Channel1_rtc"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "MODE.SlaveMode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "etr1",
+          "reset",
+          "gated",
+          "trigger"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "MODE.TriggerSource",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "itr0",
+          "itr1",
+          "itr2",
+          "itr3",
+          "itr4",
+          "itr5",
+          "itr6",
+          "itr7",
+          "itr8",
+          "itr9",
+          "itr10",
+          "itr11",
+          "itr12",
+          "itr13",
+          "itr14",
+          "itr15",
+          "itr16",
+          "itr17",
+          "itr18",
+          {
+            "value": "etr1",
+            "signals": [
+              "ETR"
+            ]
+          },
+          {
+            "value": "ti1f_ed",
+            "signals": [
+              "CH1"
+            ]
+          },
+          {
+            "value": "ti1fp1",
+            "signals": [
+              {
+                "name": "CH1",
+                "sharedSignal": true
+              }
+            ]
+          },
+          {
+            "value": "ti2fp2",
+            "signals": [
+              {
+                "name": "CH2",
+                "sharedSignal": true
+              }
+            ]
+          },
+          "etr1_remap"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "MODE.ClockSource",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "internal",
+          {
+            "value": "clock_etr2",
+            "signals": [
+              "ETR"
+            ]
+          },
+          "clock_etr2_remap"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "MODE.Channel1",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          {
+            "value": "ic_direct",
+            "signals": [
+              {
+                "name": "CH1",
+                "sharedSignal": true
+              }
+            ]
+          },
+          "ic_direct_remap_common",
+          "ic_indirect",
+          "ic_trc",
+          "oc",
+          {
+            "value": "oc_ch",
+            "signals": [
+              "CH1"
+            ]
+          },
+          "pwm",
+          {
+            "value": "pwm_ch",
+            "signals": [
+              "CH1"
+            ]
+          },
+          {
+            "value": "forced_ch",
+            "signals": [
+              "CH1"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "MODE.Channel2",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          {
+            "value": "ic_direct",
+            "signals": [
+              {
+                "name": "CH2",
+                "sharedSignal": true
+              }
+            ]
+          },
+          "ic_direct_remap_common",
+          "ic_indirect",
+          "ic_trc",
+          "oc",
+          {
+            "value": "oc_ch",
+            "signals": [
+              "CH2"
+            ]
+          },
+          "pwm",
+          {
+            "value": "pwm_ch",
+            "signals": [
+              "CH2"
+            ]
+          },
+          {
+            "value": "forced_ch",
+            "signals": [
+              "CH2"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "MODE.Channel3",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          {
+            "value": "ic_direct",
+            "signals": [
+              "CH3"
+            ]
+          },
+          "ic_direct_remap_common",
+          "ic_indirect",
+          "ic_trc",
+          "oc",
+          {
+            "value": "oc_ch",
+            "signals": [
+              "CH3"
+            ]
+          },
+          "pwm",
+          {
+            "value": "pwm_ch",
+            "signals": [
+              "CH3"
+            ]
+          },
+          {
+            "value": "forced_ch",
+            "signals": [
+              "CH3"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "MODE.Channel4",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          {
+            "value": "ic_direct",
+            "signals": [
+              "CH4"
+            ]
+          },
+          "ic_direct_remap_common",
+          "ic_indirect",
+          "ic_trc",
+          "oc",
+          {
+            "value": "oc_ch",
+            "signals": [
+              "CH4"
+            ]
+          },
+          "pwm",
+          {
+            "value": "pwm_ch",
+            "signals": [
+              "CH4"
+            ]
+          },
+          {
+            "value": "forced_ch",
+            "signals": [
+              "CH4"
+            ]
+          }
+        ],
+        "appliesWhen": {
+          "Activated": {
+            "notIn": [
+              false
+            ]
+          }
+        }
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "MODE.CombinedChannels",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          {
+            "value": "encoder",
+            "signals": [
+              "CH1",
+              "CH2"
+            ]
+          },
+          {
+            "value": "pwm_ch1",
+            "signals": [
+              "CH1"
+            ]
+          },
+          {
+            "value": "pwm_ch2",
+            "signals": [
+              "CH2"
+            ]
+          },
+          {
+            "value": "hall_sensor",
+            "signals": [
+              "CH1",
+              "CH2",
+              "CH3"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "MODE.UseETRAsClearingSource",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "io",
+          "remap"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "MODE.XORActivation",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "checkbox"
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.ClearInput.ClearInputSource",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "etr",
+          "ocrefclr"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.ClearInput.ClearInputPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "noninverted",
+          "inverted"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.ClearInput.ClearInputPrescaler",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "div1",
+          "div2",
+          "div4",
+          "div8"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.ClearInput.ClearInputFilter",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": "0",
+        "max": "15"
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.ClearInput.Channel1_ClearChannel",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.ClearInput.Channel2_ClearChannel",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.ClearInput.Channel3_ClearChannel",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.ClearInput.Channel4_ClearChannel",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.TriggerOutput.MasterSlaveMode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.TriggerOutput.TriggerEventSelection",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "reset",
+          "enable",
+          "update",
+          "oc1",
+          "oc1ref",
+          "oc2ref",
+          "oc3ref",
+          "oc4ref"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Trigger.TriggerPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "noninverted",
+          "inverted",
+          "rising",
+          "falling",
+          "bothedge"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Trigger.TriggerPrescaler",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "div1",
+          "div2",
+          "div4",
+          "div8"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Trigger.TriggerFilter",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": "0",
+        "max": "15"
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.ETRRemapConfig.ETRRemap",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "comp1",
+          "comp2",
+          "adc1_awd"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Encoder.EncoderMode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "ti1",
+          "ti2",
+          "ti12"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Encoder.Encoder_IC1Polarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "rising",
+          "falling"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Encoder.Encoder_IC1Selection",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "direct"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Encoder.Encoder_IC1Prescaler",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "div1",
+          "div2",
+          "div4",
+          "div8"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Encoder.Encoder_IC1Filter",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": "0",
+        "max": "15"
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Encoder.Encoder_IC2Polarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "rising",
+          "falling"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Encoder.Encoder_IC2Selection",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "direct"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Encoder.Encoder_IC2Prescaler",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "div1",
+          "div2",
+          "div4",
+          "div8"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Encoder.Encoder_IC2Filter",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": "0",
+        "max": "15"
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.PWMInputCH1.PWMInputCH1_InputTrigger",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "ti1fp1"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.PWMInputCH1.PWMInputCH1_SlaveModeController",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "reset"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.PWMInputCH1.PWMInputCH1_IC1Polarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "rising",
+          "falling"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.PWMInputCH1.PWMInputCH1_IC1Selection",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "direct"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.PWMInputCH1.PWMInputCH1_IC1Prescaler",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "div1"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.PWMInputCH1.PWMInputCH1_IC1Filter",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": "0",
+        "max": "15"
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.PWMInputCH1.PWMInputCH1_IC2Polarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "rising",
+          "falling"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.PWMInputCH1.PWMInputCH1_IC2Selection",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "indirect"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.PWMInputCH1.PWMInputCH1_IC2Prescaler",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "div1"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.PWMInputCH1.PWMInputCH1_IC2Filter",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": "0",
+        "max": "15"
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.PWMInputCH2.PWMInputCH2_InputTrigger",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "ti2fp2"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.PWMInputCH2.PWMInputCH2_SlaveModeController",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "reset"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.PWMInputCH2.PWMInputCH2_IC1Polarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "rising",
+          "falling"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.PWMInputCH2.PWMInputCH2_IC1Selection",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "indirect"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.PWMInputCH2.PWMInputCH2_IC1Prescaler",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "div1"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.PWMInputCH2.PWMInputCH2_IC1Filter",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": "0",
+        "max": "15"
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.PWMInputCH2.PWMInputCH2_IC2Polarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "rising",
+          "falling"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.PWMInputCH2.PWMInputCH2_IC2Selection",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "direct"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.PWMInputCH2.PWMInputCH2_IC2Prescaler",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "div1"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.PWMInputCH2.PWMInputCH2_IC2Filter",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": "0",
+        "max": "15"
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.HallSensor.HallSensor_PrescalerDivisionRatio",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "div1",
+          "div2",
+          "div4",
+          "div8"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.HallSensor.HallSensor_Polarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "rising",
+          "falling"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.HallSensor.HallSensor_InputFilter",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": "0",
+        "max": "15"
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.HallSensor.HallSensor_CommutationDelay",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": "0",
+        "max": "65535"
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel1_Dynamic.Channel1_PolaritySelection",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "rising",
+          "falling",
+          "both"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel1_Dynamic.Channel1_ICSelection",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "direct",
+          "indirect",
+          "trc"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel1_Dynamic.Channel1_PrescalerDivisionRatio",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "div1",
+          "div2",
+          "div4",
+          "div8"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel1_Dynamic.Channel1_InputFilter",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 15
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel1_Dynamic.Channel1_Mode_OC",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "timing",
+          "active",
+          "inactive",
+          "toggle",
+          "forced_active",
+          "forced_inactive"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel1_Dynamic.Channel1_Mode_PWM",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "pwm1",
+          "pwm2"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel1_Dynamic.Channel1_Mode_Forced",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "forced_active",
+          "forced_inactive"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel1_Dynamic.Channel1_Pulse",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 65535
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel1_Dynamic.Channel1_OutputComparePreload",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel1_Dynamic.Channel1_FastMode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel1_Dynamic.Channel1_CHPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "high",
+          "low"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel1_Dynamic.Channel1_RemapForTIM1",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel1_comp1",
+          "Channel1_comp2",
+          "Channel1_comp1",
+          "Channel1_comp2",
+          "Channel1_comp1",
+          "Channel1_comp2",
+          "Channel1_comp3",
+          "Channel1_comp4"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel1_Dynamic.Channel1_RemapForTIM2",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel1_comp1",
+          "Channel1_comp2",
+          "Channel1_comp3",
+          "Channel1_comp4"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel1_Dynamic.Channel1_RemapForTIM3",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel1_comp1",
+          "Channel1_comp2",
+          "Channel1_comp1",
+          "Channel1_comp2",
+          "Channel1_comp1",
+          "Channel1_comp2",
+          "Channel1_comp3",
+          "Channel1_comp4"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel1_Dynamic.Channel1_RemapForTIM4",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel1_comp1",
+          "Channel1_comp2",
+          "Channel1_comp3",
+          "Channel1_comp4"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel1_Dynamic.Channel1_RemapForTIM5",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel1_lsi",
+          "Channel1_comp1",
+          "Channel1_comp2",
+          "Channel1_comp3",
+          "Channel1_comp4",
+          "Channel1_lsi",
+          "Channel1_lse",
+          "Channel1_rtc_wut_trg"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel1_Dynamic.Channel1_RemapForTIM10",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel1_mco",
+          "Channel1_hse",
+          "Channel1_rtc"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel1_Dynamic.Channel1_RemapForTIM11",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel1_mco",
+          "Channel1_hse",
+          "Channel1_rtc"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel1_Dynamic.Channel1_RemapForTIM13",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel1_mco",
+          "Channel1_hse",
+          "Channel1_rtc",
+          "Channel1_mco",
+          "Channel1_hse_32",
+          "Channel1_lse",
+          "Channel1_lsi",
+          "Channel1_rtc_wut_trg",
+          "Channel1_hsi_16_256",
+          "Channel1_lse_css"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel1_Dynamic.Channel1_RemapForTIM15",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel1_comp1",
+          "Channel1_comp2",
+          "Channel1_comp1",
+          "Channel1_comp2"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel1_Dynamic.Channel1_RemapForTIM16",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel1_mco",
+          "Channel1_hse",
+          "Channel1_rtc",
+          "Channel1_lse",
+          "Channel1_lsi",
+          "Channel1_mco",
+          "Channel1_hse",
+          "Channel1_lsi",
+          "Channel1_mco",
+          "Channel1_hse",
+          "Channel1_lsi"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel1_Dynamic.Channel1_RemapForTIM17",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel1_mco",
+          "Channel1_hse",
+          "Channel1_rtc",
+          "Channel1_lse",
+          "Channel1_lsi",
+          "Channel1_mco",
+          "Channel1_hse",
+          "Channel1_lsi",
+          "Channel1_mco",
+          "Channel1_hse",
+          "Channel1_lsi"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel1_Dynamic.Channel1_RemapForTIM18",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel1_comp1",
+          "Channel1_comp2",
+          "Channel1_comp3",
+          "Channel1_comp4"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel1_Dynamic.Channel1_RemapForTIM19",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel1_mco",
+          "Channel1_hse",
+          "Channel1_rtc"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel2_Dynamic.Channel2_PolaritySelection",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "rising",
+          "falling",
+          "both"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel2_Dynamic.Channel2_ICSelection",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "direct",
+          "indirect",
+          "trc"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel2_Dynamic.Channel2_PrescalerDivisionRatio",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "div1",
+          "div2",
+          "div4",
+          "div8"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel2_Dynamic.Channel2_InputFilter",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 15
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel2_Dynamic.Channel2_Mode_OC",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "timing",
+          "active",
+          "inactive",
+          "toggle",
+          "forced_active",
+          "forced_inactive"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel2_Dynamic.Channel2_Mode_PWM",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "pwm1",
+          "pwm2"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel2_Dynamic.Channel2_Mode_Forced",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "forced_active",
+          "forced_inactive"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel2_Dynamic.Channel2_Pulse",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 65535
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel2_Dynamic.Channel2_OutputComparePreload",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel2_Dynamic.Channel2_FastMode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel2_Dynamic.Channel2_CHPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "high",
+          "low"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel2_Dynamic.Channel2_RemapForTIM1",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel2_comp1",
+          "Channel2_comp2",
+          "Channel2_comp1",
+          "Channel2_comp2"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel2_Dynamic.Channel2_RemapForTIM2",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel2_comp1",
+          "Channel2_comp2",
+          "Channel2_comp3",
+          "Channel2_comp4"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel2_Dynamic.Channel2_RemapForTIM3",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel2_comp1",
+          "Channel2_comp2",
+          "Channel2_comp1",
+          "Channel2_comp2",
+          "Channel2_comp1",
+          "Channel2_comp2",
+          "Channel2_comp3",
+          "Channel2_comp4"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel2_Dynamic.Channel2_RemapForTIM4",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel2_comp1",
+          "Channel2_comp2",
+          "Channel2_comp3",
+          "Channel2_comp4"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel2_Dynamic.Channel2_RemapForTIM5",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel2_comp1",
+          "Channel2_comp2",
+          "Channel2_comp3",
+          "Channel2_comp4"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel2_Dynamic.Channel2_RemapForTIM15",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel2_comp2",
+          "Channel2_comp3"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel2_Dynamic.Channel2_RemapForTIM18",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel2_comp1",
+          "Channel2_comp2",
+          "Channel2_comp3",
+          "Channel2_comp4"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel3_Dynamic.Channel3_PolaritySelection",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "rising",
+          "falling",
+          "both"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel3_Dynamic.Channel3_ICSelection",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "direct",
+          "indirect",
+          "trc"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel3_Dynamic.Channel3_PrescalerDivisionRatio",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "div1",
+          "div2",
+          "div4",
+          "div8"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel3_Dynamic.Channel3_InputFilter",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 15
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel3_Dynamic.Channel3_Mode_OC",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "timing",
+          "active",
+          "inactive",
+          "toggle",
+          "forced_active",
+          "forced_inactive"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel3_Dynamic.Channel3_Mode_PWM",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "pwm1",
+          "pwm2"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel3_Dynamic.Channel3_Mode_Forced",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "forced_active",
+          "forced_inactive"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel3_Dynamic.Channel3_Pulse",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 65535
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel3_Dynamic.Channel3_OutputComparePreload",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel3_Dynamic.Channel3_FastMode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel3_Dynamic.Channel3_CHPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "high",
+          "low"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel3_Dynamic.Channel3_RemapForTIM1",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel3_comp1",
+          "Channel3_comp2",
+          "Channel3_comp1",
+          "Channel3_comp2"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel3_Dynamic.Channel3_RemapForTIM2",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel3_comp4"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel3_Dynamic.Channel3_RemapForTIM3",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel3_comp1",
+          "Channel3_comp2",
+          "Channel3_comp1",
+          "Channel3_comp2",
+          "Channel3_comp3"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel3_Dynamic.Channel3_RemapForTIM4",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel3_comp2"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel4_Dynamic.Channel4_PolaritySelection",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "rising",
+          "falling",
+          "both"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel4_Dynamic.Channel4_ICSelection",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "direct",
+          "indirect",
+          "trc"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel4_Dynamic.Channel4_PrescalerDivisionRatio",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "div1",
+          "div2",
+          "div4",
+          "div8"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel4_Dynamic.Channel4_InputFilter",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 15
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel4_Dynamic.Channel4_Mode_OC",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "timing",
+          "active",
+          "inactive",
+          "toggle",
+          "forced_active",
+          "forced_inactive"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel4_Dynamic.Channel4_Mode_PWM",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "pwm1",
+          "pwm2"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel4_Dynamic.Channel4_Mode_Forced",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "forced_active",
+          "forced_inactive"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel4_Dynamic.Channel4_Pulse",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 65535
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel4_Dynamic.Channel4_OutputComparePreload",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel4_Dynamic.Channel4_FastMode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel4_Dynamic.Channel4_CHPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "high",
+          "low"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel4_Dynamic.Channel4_RemapForTIM1",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel4_comp1",
+          "Channel4_comp2",
+          "Channel4_comp1",
+          "Channel4_comp2"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel4_Dynamic.Channel4_RemapForTIM2",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel4_comp1",
+          "Channel4_comp2"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel4_Dynamic.Channel4_RemapForTIM3",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel4_comp1",
+          "Channel4_comp2",
+          "Channel4_comp1",
+          "Channel4_comp2"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Channel4_Dynamic.Channel4_RemapForTIM4",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Channel4_comp3"
+        ]
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Clock.ClockFilter",
+      "reason": "unavailable_dependency",
+      "dependencies": [
+        "ClockSource"
+      ],
+      "shape": {
+        "type": "input",
+        "min": "0",
+        "max": "15",
+        "appliesWhen": {
+          "ClockSource": {
+            "in": [
+              "clock_etr2",
+              "clock_etr2_remap"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Clock.ClockPolarity",
+      "reason": "unavailable_dependency",
+      "dependencies": [
+        "ClockSource"
+      ],
+      "shape": {
+        "type": "select",
+        "options": [
+          "inverted",
+          "noninverted"
+        ],
+        "appliesWhen": {
+          "ClockSource": {
+            "in": [
+              "clock_etr2",
+              "clock_etr2_remap"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "profile": "F032/general_tim2_3",
+      "field": "Parameter.Clock.ClockPrescaler",
+      "reason": "unavailable_dependency",
+      "dependencies": [
+        "ClockSource"
+      ],
+      "shape": {
+        "type": "select",
+        "options": [
+          "div1",
+          "div2",
+          "div4",
+          "div8"
+        ],
+        "appliesWhen": {
+          "ClockSource": {
+            "in": [
+              "clock_etr2",
+              "clock_etr2_remap"
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "differences": {
+    "added": [
+      "advanced_tim1_8/MODE.Channel5",
+      "advanced_tim1_8/MODE.Channel6",
+      "advanced_tim1_8/Parameter.Channel1_Dynamic.Channel1_RemapForTIM1",
+      "advanced_tim1_8/Parameter.Channel1_Dynamic.Channel1_RemapForTIM10",
+      "advanced_tim1_8/Parameter.Channel1_Dynamic.Channel1_RemapForTIM11",
+      "advanced_tim1_8/Parameter.Channel1_Dynamic.Channel1_RemapForTIM13",
+      "advanced_tim1_8/Parameter.Channel1_Dynamic.Channel1_RemapForTIM15",
+      "advanced_tim1_8/Parameter.Channel1_Dynamic.Channel1_RemapForTIM16",
+      "advanced_tim1_8/Parameter.Channel1_Dynamic.Channel1_RemapForTIM17",
+      "advanced_tim1_8/Parameter.Channel1_Dynamic.Channel1_RemapForTIM18",
+      "advanced_tim1_8/Parameter.Channel1_Dynamic.Channel1_RemapForTIM19",
+      "advanced_tim1_8/Parameter.Channel1_Dynamic.Channel1_RemapForTIM2",
+      "advanced_tim1_8/Parameter.Channel1_Dynamic.Channel1_RemapForTIM3",
+      "advanced_tim1_8/Parameter.Channel1_Dynamic.Channel1_RemapForTIM4",
+      "advanced_tim1_8/Parameter.Channel1_Dynamic.Channel1_RemapForTIM5",
+      "advanced_tim1_8/Parameter.Channel2_Dynamic.Channel2_RemapForTIM1",
+      "advanced_tim1_8/Parameter.Channel2_Dynamic.Channel2_RemapForTIM15",
+      "advanced_tim1_8/Parameter.Channel2_Dynamic.Channel2_RemapForTIM18",
+      "advanced_tim1_8/Parameter.Channel2_Dynamic.Channel2_RemapForTIM2",
+      "advanced_tim1_8/Parameter.Channel2_Dynamic.Channel2_RemapForTIM3",
+      "advanced_tim1_8/Parameter.Channel2_Dynamic.Channel2_RemapForTIM4",
+      "advanced_tim1_8/Parameter.Channel2_Dynamic.Channel2_RemapForTIM5",
+      "advanced_tim1_8/Parameter.Channel3_Dynamic.Channel3_RemapForTIM1",
+      "advanced_tim1_8/Parameter.Channel3_Dynamic.Channel3_RemapForTIM2",
+      "advanced_tim1_8/Parameter.Channel3_Dynamic.Channel3_RemapForTIM3",
+      "advanced_tim1_8/Parameter.Channel3_Dynamic.Channel3_RemapForTIM4",
+      "advanced_tim1_8/Parameter.Channel4_Dynamic.Channel4_RemapForTIM1",
+      "advanced_tim1_8/Parameter.Channel4_Dynamic.Channel4_RemapForTIM2",
+      "advanced_tim1_8/Parameter.Channel4_Dynamic.Channel4_RemapForTIM3",
+      "advanced_tim1_8/Parameter.Channel4_Dynamic.Channel4_RemapForTIM4",
+      "advanced_tim1_8/Parameter.Channel5_Dynamic.Channel5_CHIdleState",
+      "advanced_tim1_8/Parameter.Channel5_Dynamic.Channel5_CHNIdleState",
+      "advanced_tim1_8/Parameter.Channel5_Dynamic.Channel5_CHNPolarity",
+      "advanced_tim1_8/Parameter.Channel5_Dynamic.Channel5_CHPolarity",
+      "advanced_tim1_8/Parameter.Channel5_Dynamic.Channel5_FastMode",
+      "advanced_tim1_8/Parameter.Channel5_Dynamic.Channel5_ICSelection",
+      "advanced_tim1_8/Parameter.Channel5_Dynamic.Channel5_InputFilter",
+      "advanced_tim1_8/Parameter.Channel5_Dynamic.Channel5_Mode_Forced",
+      "advanced_tim1_8/Parameter.Channel5_Dynamic.Channel5_Mode_OC",
+      "advanced_tim1_8/Parameter.Channel5_Dynamic.Channel5_Mode_PWM",
+      "advanced_tim1_8/Parameter.Channel5_Dynamic.Channel5_OutputComparePreload",
+      "advanced_tim1_8/Parameter.Channel5_Dynamic.Channel5_PolaritySelection",
+      "advanced_tim1_8/Parameter.Channel5_Dynamic.Channel5_PrescalerDivisionRatio",
+      "advanced_tim1_8/Parameter.Channel5_Dynamic.Channel5_Pulse",
+      "advanced_tim1_8/Parameter.Channel6_Dynamic.Channel6_CHIdleState",
+      "advanced_tim1_8/Parameter.Channel6_Dynamic.Channel6_CHNIdleState",
+      "advanced_tim1_8/Parameter.Channel6_Dynamic.Channel6_CHNPolarity",
+      "advanced_tim1_8/Parameter.Channel6_Dynamic.Channel6_CHPolarity",
+      "advanced_tim1_8/Parameter.Channel6_Dynamic.Channel6_FastMode",
+      "advanced_tim1_8/Parameter.Channel6_Dynamic.Channel6_ICSelection",
+      "advanced_tim1_8/Parameter.Channel6_Dynamic.Channel6_InputFilter",
+      "advanced_tim1_8/Parameter.Channel6_Dynamic.Channel6_Mode_Forced",
+      "advanced_tim1_8/Parameter.Channel6_Dynamic.Channel6_Mode_OC",
+      "advanced_tim1_8/Parameter.Channel6_Dynamic.Channel6_Mode_PWM",
+      "advanced_tim1_8/Parameter.Channel6_Dynamic.Channel6_OutputComparePreload",
+      "advanced_tim1_8/Parameter.Channel6_Dynamic.Channel6_PolaritySelection",
+      "advanced_tim1_8/Parameter.Channel6_Dynamic.Channel6_PrescalerDivisionRatio",
+      "advanced_tim1_8/Parameter.Channel6_Dynamic.Channel6_Pulse",
+      "advanced_tim1_8/Parameter.ETRRemapConfig.ETRRemap",
+      "general_tim15/Parameter.Channel1_Dynamic.Channel1_RemapForTIM1",
+      "general_tim15/Parameter.Channel1_Dynamic.Channel1_RemapForTIM10",
+      "general_tim15/Parameter.Channel1_Dynamic.Channel1_RemapForTIM11",
+      "general_tim15/Parameter.Channel1_Dynamic.Channel1_RemapForTIM13",
+      "general_tim15/Parameter.Channel1_Dynamic.Channel1_RemapForTIM15",
+      "general_tim15/Parameter.Channel1_Dynamic.Channel1_RemapForTIM16",
+      "general_tim15/Parameter.Channel1_Dynamic.Channel1_RemapForTIM17",
+      "general_tim15/Parameter.Channel1_Dynamic.Channel1_RemapForTIM18",
+      "general_tim15/Parameter.Channel1_Dynamic.Channel1_RemapForTIM19",
+      "general_tim15/Parameter.Channel1_Dynamic.Channel1_RemapForTIM2",
+      "general_tim15/Parameter.Channel1_Dynamic.Channel1_RemapForTIM3",
+      "general_tim15/Parameter.Channel1_Dynamic.Channel1_RemapForTIM4",
+      "general_tim15/Parameter.Channel1_Dynamic.Channel1_RemapForTIM5",
+      "general_tim15/Parameter.Channel2_Dynamic.Channel2_RemapForTIM1",
+      "general_tim15/Parameter.Channel2_Dynamic.Channel2_RemapForTIM15",
+      "general_tim15/Parameter.Channel2_Dynamic.Channel2_RemapForTIM18",
+      "general_tim15/Parameter.Channel2_Dynamic.Channel2_RemapForTIM2",
+      "general_tim15/Parameter.Channel2_Dynamic.Channel2_RemapForTIM3",
+      "general_tim15/Parameter.Channel2_Dynamic.Channel2_RemapForTIM4",
+      "general_tim15/Parameter.Channel2_Dynamic.Channel2_RemapForTIM5",
+      "general_tim16_17/Parameter.Channel1_Dynamic.Channel1_RemapForTIM1",
+      "general_tim16_17/Parameter.Channel1_Dynamic.Channel1_RemapForTIM10",
+      "general_tim16_17/Parameter.Channel1_Dynamic.Channel1_RemapForTIM11",
+      "general_tim16_17/Parameter.Channel1_Dynamic.Channel1_RemapForTIM13",
+      "general_tim16_17/Parameter.Channel1_Dynamic.Channel1_RemapForTIM15",
+      "general_tim16_17/Parameter.Channel1_Dynamic.Channel1_RemapForTIM16",
+      "general_tim16_17/Parameter.Channel1_Dynamic.Channel1_RemapForTIM17",
+      "general_tim16_17/Parameter.Channel1_Dynamic.Channel1_RemapForTIM18",
+      "general_tim16_17/Parameter.Channel1_Dynamic.Channel1_RemapForTIM19",
+      "general_tim16_17/Parameter.Channel1_Dynamic.Channel1_RemapForTIM2",
+      "general_tim16_17/Parameter.Channel1_Dynamic.Channel1_RemapForTIM3",
+      "general_tim16_17/Parameter.Channel1_Dynamic.Channel1_RemapForTIM4",
+      "general_tim16_17/Parameter.Channel1_Dynamic.Channel1_RemapForTIM5",
+      "general_tim2_3/Parameter.Channel1_Dynamic.Channel1_RemapForTIM1",
+      "general_tim2_3/Parameter.Channel1_Dynamic.Channel1_RemapForTIM10",
+      "general_tim2_3/Parameter.Channel1_Dynamic.Channel1_RemapForTIM11",
+      "general_tim2_3/Parameter.Channel1_Dynamic.Channel1_RemapForTIM13",
+      "general_tim2_3/Parameter.Channel1_Dynamic.Channel1_RemapForTIM15",
+      "general_tim2_3/Parameter.Channel1_Dynamic.Channel1_RemapForTIM16",
+      "general_tim2_3/Parameter.Channel1_Dynamic.Channel1_RemapForTIM17",
+      "general_tim2_3/Parameter.Channel1_Dynamic.Channel1_RemapForTIM18",
+      "general_tim2_3/Parameter.Channel1_Dynamic.Channel1_RemapForTIM19",
+      "general_tim2_3/Parameter.Channel1_Dynamic.Channel1_RemapForTIM2",
+      "general_tim2_3/Parameter.Channel1_Dynamic.Channel1_RemapForTIM3",
+      "general_tim2_3/Parameter.Channel1_Dynamic.Channel1_RemapForTIM4",
+      "general_tim2_3/Parameter.Channel1_Dynamic.Channel1_RemapForTIM5",
+      "general_tim2_3/Parameter.Channel2_Dynamic.Channel2_RemapForTIM1",
+      "general_tim2_3/Parameter.Channel2_Dynamic.Channel2_RemapForTIM15",
+      "general_tim2_3/Parameter.Channel2_Dynamic.Channel2_RemapForTIM18",
+      "general_tim2_3/Parameter.Channel2_Dynamic.Channel2_RemapForTIM2",
+      "general_tim2_3/Parameter.Channel2_Dynamic.Channel2_RemapForTIM3",
+      "general_tim2_3/Parameter.Channel2_Dynamic.Channel2_RemapForTIM4",
+      "general_tim2_3/Parameter.Channel2_Dynamic.Channel2_RemapForTIM5",
+      "general_tim2_3/Parameter.Channel3_Dynamic.Channel3_RemapForTIM1",
+      "general_tim2_3/Parameter.Channel3_Dynamic.Channel3_RemapForTIM2",
+      "general_tim2_3/Parameter.Channel3_Dynamic.Channel3_RemapForTIM3",
+      "general_tim2_3/Parameter.Channel3_Dynamic.Channel3_RemapForTIM4",
+      "general_tim2_3/Parameter.Channel4_Dynamic.Channel4_RemapForTIM1",
+      "general_tim2_3/Parameter.Channel4_Dynamic.Channel4_RemapForTIM2",
+      "general_tim2_3/Parameter.Channel4_Dynamic.Channel4_RemapForTIM3",
+      "general_tim2_3/Parameter.Channel4_Dynamic.Channel4_RemapForTIM4",
+      "general_tim2_3/Parameter.ETRRemapConfig.ETRRemap"
+    ],
+    "removed": [
+      "basic_tim6_7/MODE.Activated",
+      "basic_tim6_7/MODE.OnePulseMode",
+      "basic_tim6_7/Parameter.CounterSettings.AutoReloadPreload",
+      "basic_tim6_7/Parameter.CounterSettings.CounterMode",
+      "basic_tim6_7/Parameter.CounterSettings.CounterPeriod",
+      "basic_tim6_7/Parameter.CounterSettings.Prescaler",
+      "basic_tim6_7/Parameter.TriggerOutput.TriggerEventSelection",
+      "general_tim15/Parameter.Clock.ClockFilter",
+      "general_tim15/Parameter.Clock.ClockPolarity",
+      "general_tim15/Parameter.Clock.ClockPrescaler"
+    ],
+    "changed": [
+      "advanced_tim1_8/MODE.Channel1",
+      "advanced_tim1_8/MODE.Channel2",
+      "advanced_tim1_8/MODE.Channel3",
+      "advanced_tim1_8/MODE.Channel4",
+      "advanced_tim1_8/MODE.ClockSource",
+      "advanced_tim1_8/MODE.SlaveMode",
+      "advanced_tim1_8/MODE.TriggerSource",
+      "advanced_tim1_8/MODE.UseETRAsClearingSource",
+      "advanced_tim1_8/Parameter.Clock.ClockFilter",
+      "advanced_tim1_8/Parameter.Clock.ClockPolarity",
+      "advanced_tim1_8/Parameter.Clock.ClockPrescaler",
+      "advanced_tim1_8/Parameter.CounterSettings.RepetitionCounter",
+      "general_tim15/MODE.Channel1",
+      "general_tim15/MODE.Channel2",
+      "general_tim15/MODE.TriggerSource",
+      "general_tim16_17/MODE.Channel1",
+      "general_tim2_3/MODE.Channel1",
+      "general_tim2_3/MODE.Channel2",
+      "general_tim2_3/MODE.Channel3",
+      "general_tim2_3/MODE.Channel4",
+      "general_tim2_3/MODE.ClockSource",
+      "general_tim2_3/MODE.TriggerSource",
+      "general_tim2_3/MODE.UseETRAsClearingSource",
+      "general_tim2_3/Parameter.Channel1_Dynamic.Channel1_Pulse",
+      "general_tim2_3/Parameter.Channel2_Dynamic.Channel2_Pulse",
+      "general_tim2_3/Parameter.Channel3_Dynamic.Channel3_Pulse",
+      "general_tim2_3/Parameter.Channel4_Dynamic.Channel4_Pulse",
+      "general_tim2_3/Parameter.Clock.ClockFilter",
+      "general_tim2_3/Parameter.Clock.ClockPolarity",
+      "general_tim2_3/Parameter.Clock.ClockPrescaler",
+      "general_tim2_3/Parameter.CounterSettings.CounterPeriod"
+    ]
+  }
+}

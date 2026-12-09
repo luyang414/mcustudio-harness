@@ -1,0 +1,126 @@
+{
+  "ipType": "PWM",
+  "profiles": {
+    "4.0": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "Channel1": {
+              "label": "Channel 1",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "pwm",
+                  "label": "PWM Generation No Output"
+                },
+                {
+                  "value": "pwm_ch",
+                  "label": "PWM Generation CH1",
+                  "signals": [
+                    "CH1"
+                  ]
+                }
+              ],
+              "role": "signal-add",
+              "templateInitial": "disable"
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "parameters": {},
+          "groups": {
+            "CounterSettings": {
+              "label": "Counter Settings",
+              "parameters": {
+                "Prescaler": {
+                  "label": "Prescaler (PSC - 8 bits value, division 1..255)",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 255,
+                  "templateInitial": 0
+                },
+                "CounterMode": {
+                  "label": "Counter Mode",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "up",
+                      "label": "Up"
+                    },
+                    {
+                      "value": "down",
+                      "label": "Down"
+                    },
+                    {
+                      "value": "center1",
+                      "label": "Center Aligned mode 1"
+                    },
+                    {
+                      "value": "center2",
+                      "label": "Center Aligned mode 2"
+                    },
+                    {
+                      "value": "center3",
+                      "label": "Center Aligned mode 3"
+                    }
+                  ],
+                  "templateInitial": "up"
+                },
+                "CounterPeriod": {
+                  "label": "Counter Period (AutoReload Register - 10 bits value)",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 1023,
+                  "templateInitial": 1023
+                },
+                "AutoReloadPreload": {
+                  "label": "Auto-reload preload",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "disable",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "enable",
+                      "label": "Enable"
+                    }
+                  ],
+                  "templateInitial": "disable"
+                }
+              }
+            },
+            "Channel1_Dynamic": {
+              "parameters": {}
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    }
+  }
+}

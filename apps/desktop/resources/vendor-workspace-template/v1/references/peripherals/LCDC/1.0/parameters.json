@@ -1,0 +1,1391 @@
+{
+  "ipType": "LCDC",
+  "profiles": {
+    "1.0": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "Enable0": {
+              "label": "LCDC0 Enable",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "CS0"
+              ]
+            },
+            "Enable1": {
+              "label": "LCDC1 Enable",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "CS1"
+              ]
+            },
+            "Enable2": {
+              "label": "LCDC2 Enable",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "CS2"
+              ]
+            },
+            "Enable3": {
+              "label": "LCDC3 Enable",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "CS3"
+              ]
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "parameters": {},
+          "groups": {
+            "LCDC0": {
+              "label": "LCDC0",
+              "parameters": {},
+              "groups": {
+                "BaseCfg0": {
+                  "label": "Base Configuration",
+                  "parameters": {
+                    "Mode0": {
+                      "label": "Mode",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "MODE_8080",
+                          "label": "8080"
+                        },
+                        {
+                          "value": "MODE_6800",
+                          "label": "6800"
+                        }
+                      ],
+                      "templateInitial": "MODE_8080",
+                      "appliesWhen": {
+                        "Enable0": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "DataSize0": {
+                      "label": "Data Size",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "8BIT",
+                          "label": "8 Bit"
+                        },
+                        {
+                          "value": "9BIT",
+                          "label": "9 Bit"
+                        },
+                        {
+                          "value": "16BIT",
+                          "label": "16 Bit"
+                        },
+                        {
+                          "value": "18BIT",
+                          "label": "18 Bit"
+                        }
+                      ],
+                      "templateInitial": "8BIT",
+                      "appliesWhen": {
+                        "Enable0": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "CmdSize0": {
+                      "label": "Cmd Size",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "8BIT",
+                          "label": "8 Bit"
+                        },
+                        {
+                          "value": "9BIT",
+                          "label": "9 Bit"
+                        },
+                        {
+                          "value": "16BIT",
+                          "label": "16 Bit"
+                        },
+                        {
+                          "value": "18BIT",
+                          "label": "18 Bit"
+                        }
+                      ],
+                      "templateInitial": "8BIT",
+                      "appliesWhen": {
+                        "Enable0": {
+                          "eq": true
+                        }
+                      }
+                    }
+                  }
+                },
+                "WriteCfg0": {
+                  "label": "Write Configuration",
+                  "parameters": {
+                    "WriteAddSet0": {
+                      "label": "Add Set",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "0",
+                          "label": "1 pclks"
+                        },
+                        {
+                          "value": "1",
+                          "label": "2 pclks"
+                        },
+                        {
+                          "value": "2",
+                          "label": "3 pclks"
+                        },
+                        {
+                          "value": "3",
+                          "label": "4 pclks"
+                        },
+                        {
+                          "value": "4",
+                          "label": "5 pclks"
+                        },
+                        {
+                          "value": "5",
+                          "label": "6 pclks"
+                        },
+                        {
+                          "value": "6",
+                          "label": "7 pclks"
+                        },
+                        {
+                          "value": "7",
+                          "label": "8 pclks"
+                        },
+                        {
+                          "value": "8",
+                          "label": "9 pclks"
+                        },
+                        {
+                          "value": "9",
+                          "label": "10 pclks"
+                        },
+                        {
+                          "value": "10",
+                          "label": "11 pclks"
+                        },
+                        {
+                          "value": "11",
+                          "label": "12 pclks"
+                        },
+                        {
+                          "value": "12",
+                          "label": "13 pclks"
+                        },
+                        {
+                          "value": "13",
+                          "label": "14 pclks"
+                        },
+                        {
+                          "value": "14",
+                          "label": "15 pclks"
+                        },
+                        {
+                          "value": "15",
+                          "label": "16 pclks"
+                        }
+                      ],
+                      "templateInitial": "15",
+                      "appliesWhen": {
+                        "Enable0": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "WriteDataSt0": {
+                      "label": "Data St",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 255,
+                      "templateInitial": 255,
+                      "appliesWhen": {
+                        "Enable0": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "WriteDataHold0": {
+                      "label": "Data Hold",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "0",
+                          "label": "2 pclks"
+                        },
+                        {
+                          "value": "1",
+                          "label": "3 pclks"
+                        },
+                        {
+                          "value": "2",
+                          "label": "4 pclks"
+                        },
+                        {
+                          "value": "3",
+                          "label": "5 pclks"
+                        }
+                      ],
+                      "templateInitial": "3",
+                      "appliesWhen": {
+                        "Enable0": {
+                          "eq": true
+                        }
+                      }
+                    }
+                  }
+                },
+                "ReadCfg0": {
+                  "label": "Read Configuration",
+                  "parameters": {
+                    "ReadAddSet0": {
+                      "label": "Add Set",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "0",
+                          "label": "1 pclks"
+                        },
+                        {
+                          "value": "1",
+                          "label": "2 pclks"
+                        },
+                        {
+                          "value": "2",
+                          "label": "3 pclks"
+                        },
+                        {
+                          "value": "3",
+                          "label": "4 pclks"
+                        },
+                        {
+                          "value": "4",
+                          "label": "5 pclks"
+                        },
+                        {
+                          "value": "5",
+                          "label": "6 pclks"
+                        },
+                        {
+                          "value": "6",
+                          "label": "7 pclks"
+                        },
+                        {
+                          "value": "7",
+                          "label": "8 pclks"
+                        },
+                        {
+                          "value": "8",
+                          "label": "9 pclks"
+                        },
+                        {
+                          "value": "9",
+                          "label": "10 pclks"
+                        },
+                        {
+                          "value": "10",
+                          "label": "11 pclks"
+                        },
+                        {
+                          "value": "11",
+                          "label": "12 pclks"
+                        },
+                        {
+                          "value": "12",
+                          "label": "13 pclks"
+                        },
+                        {
+                          "value": "13",
+                          "label": "14 pclks"
+                        },
+                        {
+                          "value": "14",
+                          "label": "15 pclks"
+                        },
+                        {
+                          "value": "15",
+                          "label": "16 pclks"
+                        }
+                      ],
+                      "templateInitial": "15",
+                      "appliesWhen": {
+                        "Enable0": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "ReadDataSt0": {
+                      "label": "Data St",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 255,
+                      "templateInitial": 255,
+                      "appliesWhen": {
+                        "Enable0": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "ReadDataHold0": {
+                      "label": "Data Hold",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "0",
+                          "label": "2 pclks"
+                        },
+                        {
+                          "value": "1",
+                          "label": "3 pclks"
+                        },
+                        {
+                          "value": "2",
+                          "label": "4 pclks"
+                        },
+                        {
+                          "value": "3",
+                          "label": "5 pclks"
+                        }
+                      ],
+                      "templateInitial": "3",
+                      "appliesWhen": {
+                        "Enable0": {
+                          "eq": true
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "LCDC1": {
+              "label": "LCDC1",
+              "parameters": {},
+              "groups": {
+                "BaseCfg1": {
+                  "label": "Base Configuration",
+                  "parameters": {
+                    "Mode1": {
+                      "label": "Mode",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "MODE_8080",
+                          "label": "8080"
+                        },
+                        {
+                          "value": "MODE_6800",
+                          "label": "6800"
+                        }
+                      ],
+                      "templateInitial": "MODE_8080",
+                      "appliesWhen": {
+                        "Enable1": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "DataSize1": {
+                      "label": "Data Size",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "8BIT",
+                          "label": "8 Bit"
+                        },
+                        {
+                          "value": "9BIT",
+                          "label": "9 Bit"
+                        },
+                        {
+                          "value": "16BIT",
+                          "label": "16 Bit"
+                        },
+                        {
+                          "value": "18BIT",
+                          "label": "18 Bit"
+                        }
+                      ],
+                      "templateInitial": "8BIT",
+                      "appliesWhen": {
+                        "Enable1": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "CmdSize1": {
+                      "label": "Cmd Size",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "8BIT",
+                          "label": "8 Bit"
+                        },
+                        {
+                          "value": "9BIT",
+                          "label": "9 Bit"
+                        },
+                        {
+                          "value": "16BIT",
+                          "label": "16 Bit"
+                        },
+                        {
+                          "value": "18BIT",
+                          "label": "18 Bit"
+                        }
+                      ],
+                      "templateInitial": "8BIT",
+                      "appliesWhen": {
+                        "Enable1": {
+                          "eq": true
+                        }
+                      }
+                    }
+                  }
+                },
+                "WriteCfg1": {
+                  "label": "Write Configuration",
+                  "parameters": {
+                    "WriteAddSet1": {
+                      "label": "Add Set",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "0",
+                          "label": "1 pclks"
+                        },
+                        {
+                          "value": "1",
+                          "label": "2 pclks"
+                        },
+                        {
+                          "value": "2",
+                          "label": "3 pclks"
+                        },
+                        {
+                          "value": "3",
+                          "label": "4 pclks"
+                        },
+                        {
+                          "value": "4",
+                          "label": "5 pclks"
+                        },
+                        {
+                          "value": "5",
+                          "label": "6 pclks"
+                        },
+                        {
+                          "value": "6",
+                          "label": "7 pclks"
+                        },
+                        {
+                          "value": "7",
+                          "label": "8 pclks"
+                        },
+                        {
+                          "value": "8",
+                          "label": "9 pclks"
+                        },
+                        {
+                          "value": "9",
+                          "label": "10 pclks"
+                        },
+                        {
+                          "value": "10",
+                          "label": "11 pclks"
+                        },
+                        {
+                          "value": "11",
+                          "label": "12 pclks"
+                        },
+                        {
+                          "value": "12",
+                          "label": "13 pclks"
+                        },
+                        {
+                          "value": "13",
+                          "label": "14 pclks"
+                        },
+                        {
+                          "value": "14",
+                          "label": "15 pclks"
+                        },
+                        {
+                          "value": "15",
+                          "label": "16 pclks"
+                        }
+                      ],
+                      "templateInitial": "15",
+                      "appliesWhen": {
+                        "Enable1": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "WriteDataSt1": {
+                      "label": "Data St",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 255,
+                      "templateInitial": 255,
+                      "appliesWhen": {
+                        "Enable1": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "WriteDataHold1": {
+                      "label": "Data Hold",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "0",
+                          "label": "2 pclks"
+                        },
+                        {
+                          "value": "1",
+                          "label": "3 pclks"
+                        },
+                        {
+                          "value": "2",
+                          "label": "4 pclks"
+                        },
+                        {
+                          "value": "3",
+                          "label": "5 pclks"
+                        }
+                      ],
+                      "templateInitial": "3",
+                      "appliesWhen": {
+                        "Enable1": {
+                          "eq": true
+                        }
+                      }
+                    }
+                  }
+                },
+                "ReadCfg1": {
+                  "label": "Read Configuration",
+                  "parameters": {
+                    "ReadAddSet1": {
+                      "label": "Add Set",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "0",
+                          "label": "1 pclks"
+                        },
+                        {
+                          "value": "1",
+                          "label": "2 pclks"
+                        },
+                        {
+                          "value": "2",
+                          "label": "3 pclks"
+                        },
+                        {
+                          "value": "3",
+                          "label": "4 pclks"
+                        },
+                        {
+                          "value": "4",
+                          "label": "5 pclks"
+                        },
+                        {
+                          "value": "5",
+                          "label": "6 pclks"
+                        },
+                        {
+                          "value": "6",
+                          "label": "7 pclks"
+                        },
+                        {
+                          "value": "7",
+                          "label": "8 pclks"
+                        },
+                        {
+                          "value": "8",
+                          "label": "9 pclks"
+                        },
+                        {
+                          "value": "9",
+                          "label": "10 pclks"
+                        },
+                        {
+                          "value": "10",
+                          "label": "11 pclks"
+                        },
+                        {
+                          "value": "11",
+                          "label": "12 pclks"
+                        },
+                        {
+                          "value": "12",
+                          "label": "13 pclks"
+                        },
+                        {
+                          "value": "13",
+                          "label": "14 pclks"
+                        },
+                        {
+                          "value": "14",
+                          "label": "15 pclks"
+                        },
+                        {
+                          "value": "15",
+                          "label": "16 pclks"
+                        }
+                      ],
+                      "templateInitial": "15",
+                      "appliesWhen": {
+                        "Enable1": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "ReadDataSt1": {
+                      "label": "Data St",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 255,
+                      "templateInitial": 255,
+                      "appliesWhen": {
+                        "Enable1": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "ReadDataHold1": {
+                      "label": "Data Hold",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "0",
+                          "label": "2 pclks"
+                        },
+                        {
+                          "value": "1",
+                          "label": "3 pclks"
+                        },
+                        {
+                          "value": "2",
+                          "label": "4 pclks"
+                        },
+                        {
+                          "value": "3",
+                          "label": "5 pclks"
+                        }
+                      ],
+                      "templateInitial": "3",
+                      "appliesWhen": {
+                        "Enable1": {
+                          "eq": true
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "LCDC2": {
+              "label": "LCDC2",
+              "parameters": {},
+              "groups": {
+                "BaseCfg2": {
+                  "label": "Base Configuration",
+                  "parameters": {
+                    "Mode2": {
+                      "label": "Mode",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "MODE_8080",
+                          "label": "8080"
+                        },
+                        {
+                          "value": "MODE_6800",
+                          "label": "6800"
+                        }
+                      ],
+                      "templateInitial": "MODE_8080",
+                      "appliesWhen": {
+                        "Enable2": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "DataSize2": {
+                      "label": "Data Size",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "8BIT",
+                          "label": "8 Bit"
+                        },
+                        {
+                          "value": "9BIT",
+                          "label": "9 Bit"
+                        },
+                        {
+                          "value": "16BIT",
+                          "label": "16 Bit"
+                        },
+                        {
+                          "value": "18BIT",
+                          "label": "18 Bit"
+                        }
+                      ],
+                      "templateInitial": "8BIT",
+                      "appliesWhen": {
+                        "Enable2": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "CmdSize2": {
+                      "label": "Cmd Size",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "8BIT",
+                          "label": "8 Bit"
+                        },
+                        {
+                          "value": "9BIT",
+                          "label": "9 Bit"
+                        },
+                        {
+                          "value": "16BIT",
+                          "label": "16 Bit"
+                        },
+                        {
+                          "value": "18BIT",
+                          "label": "18 Bit"
+                        }
+                      ],
+                      "templateInitial": "8BIT",
+                      "appliesWhen": {
+                        "Enable2": {
+                          "eq": true
+                        }
+                      }
+                    }
+                  }
+                },
+                "WriteCfg2": {
+                  "label": "Write Configuration",
+                  "parameters": {
+                    "WriteAddSet2": {
+                      "label": "Add Set",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "0",
+                          "label": "1 pclks"
+                        },
+                        {
+                          "value": "1",
+                          "label": "2 pclks"
+                        },
+                        {
+                          "value": "2",
+                          "label": "3 pclks"
+                        },
+                        {
+                          "value": "3",
+                          "label": "4 pclks"
+                        },
+                        {
+                          "value": "4",
+                          "label": "5 pclks"
+                        },
+                        {
+                          "value": "5",
+                          "label": "6 pclks"
+                        },
+                        {
+                          "value": "6",
+                          "label": "7 pclks"
+                        },
+                        {
+                          "value": "7",
+                          "label": "8 pclks"
+                        },
+                        {
+                          "value": "8",
+                          "label": "9 pclks"
+                        },
+                        {
+                          "value": "9",
+                          "label": "10 pclks"
+                        },
+                        {
+                          "value": "10",
+                          "label": "11 pclks"
+                        },
+                        {
+                          "value": "11",
+                          "label": "12 pclks"
+                        },
+                        {
+                          "value": "12",
+                          "label": "13 pclks"
+                        },
+                        {
+                          "value": "13",
+                          "label": "14 pclks"
+                        },
+                        {
+                          "value": "14",
+                          "label": "15 pclks"
+                        },
+                        {
+                          "value": "15",
+                          "label": "16 pclks"
+                        }
+                      ],
+                      "templateInitial": "15",
+                      "appliesWhen": {
+                        "Enable2": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "WriteDataSt2": {
+                      "label": "Data St",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 255,
+                      "templateInitial": 255,
+                      "appliesWhen": {
+                        "Enable2": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "WriteDataHold2": {
+                      "label": "Data Hold",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "0",
+                          "label": "2 pclks"
+                        },
+                        {
+                          "value": "1",
+                          "label": "3 pclks"
+                        },
+                        {
+                          "value": "2",
+                          "label": "4 pclks"
+                        },
+                        {
+                          "value": "3",
+                          "label": "5 pclks"
+                        }
+                      ],
+                      "templateInitial": "3",
+                      "appliesWhen": {
+                        "Enable2": {
+                          "eq": true
+                        }
+                      }
+                    }
+                  }
+                },
+                "ReadCfg2": {
+                  "label": "Read Configuration",
+                  "parameters": {
+                    "ReadAddSet2": {
+                      "label": "Add Set",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "0",
+                          "label": "1 pclks"
+                        },
+                        {
+                          "value": "1",
+                          "label": "2 pclks"
+                        },
+                        {
+                          "value": "2",
+                          "label": "3 pclks"
+                        },
+                        {
+                          "value": "3",
+                          "label": "4 pclks"
+                        },
+                        {
+                          "value": "4",
+                          "label": "5 pclks"
+                        },
+                        {
+                          "value": "5",
+                          "label": "6 pclks"
+                        },
+                        {
+                          "value": "6",
+                          "label": "7 pclks"
+                        },
+                        {
+                          "value": "7",
+                          "label": "8 pclks"
+                        },
+                        {
+                          "value": "8",
+                          "label": "9 pclks"
+                        },
+                        {
+                          "value": "9",
+                          "label": "10 pclks"
+                        },
+                        {
+                          "value": "10",
+                          "label": "11 pclks"
+                        },
+                        {
+                          "value": "11",
+                          "label": "12 pclks"
+                        },
+                        {
+                          "value": "12",
+                          "label": "13 pclks"
+                        },
+                        {
+                          "value": "13",
+                          "label": "14 pclks"
+                        },
+                        {
+                          "value": "14",
+                          "label": "15 pclks"
+                        },
+                        {
+                          "value": "15",
+                          "label": "16 pclks"
+                        }
+                      ],
+                      "templateInitial": "15",
+                      "appliesWhen": {
+                        "Enable2": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "ReadDataSt2": {
+                      "label": "Data St",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 255,
+                      "templateInitial": 255,
+                      "appliesWhen": {
+                        "Enable2": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "ReadDataHold2": {
+                      "label": "Data Hold",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "0",
+                          "label": "2 pclks"
+                        },
+                        {
+                          "value": "1",
+                          "label": "3 pclks"
+                        },
+                        {
+                          "value": "2",
+                          "label": "4 pclks"
+                        },
+                        {
+                          "value": "3",
+                          "label": "5 pclks"
+                        }
+                      ],
+                      "templateInitial": "3",
+                      "appliesWhen": {
+                        "Enable2": {
+                          "eq": true
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "LCDC3": {
+              "label": "LCDC3",
+              "parameters": {},
+              "groups": {
+                "BaseCfg3": {
+                  "label": "Base Configuration",
+                  "parameters": {
+                    "Mode3": {
+                      "label": "Mode",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "MODE_8080",
+                          "label": "8080"
+                        },
+                        {
+                          "value": "MODE_6800",
+                          "label": "6800"
+                        }
+                      ],
+                      "templateInitial": "MODE_8080",
+                      "appliesWhen": {
+                        "Enable3": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "DataSize3": {
+                      "label": "Data Size",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "8BIT",
+                          "label": "8 Bit"
+                        },
+                        {
+                          "value": "9BIT",
+                          "label": "9 Bit"
+                        },
+                        {
+                          "value": "16BIT",
+                          "label": "16 Bit"
+                        },
+                        {
+                          "value": "18BIT",
+                          "label": "18 Bit"
+                        }
+                      ],
+                      "templateInitial": "8BIT",
+                      "appliesWhen": {
+                        "Enable3": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "CmdSize3": {
+                      "label": "Cmd Size",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "8BIT",
+                          "label": "8 Bit"
+                        },
+                        {
+                          "value": "9BIT",
+                          "label": "9 Bit"
+                        },
+                        {
+                          "value": "16BIT",
+                          "label": "16 Bit"
+                        },
+                        {
+                          "value": "18BIT",
+                          "label": "18 Bit"
+                        }
+                      ],
+                      "templateInitial": "8BIT",
+                      "appliesWhen": {
+                        "Enable3": {
+                          "eq": true
+                        }
+                      }
+                    }
+                  }
+                },
+                "WriteCfg3": {
+                  "label": "Write Configuration",
+                  "parameters": {
+                    "WriteAddSet3": {
+                      "label": "Add Set",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "0",
+                          "label": "1 pclks"
+                        },
+                        {
+                          "value": "1",
+                          "label": "2 pclks"
+                        },
+                        {
+                          "value": "2",
+                          "label": "3 pclks"
+                        },
+                        {
+                          "value": "3",
+                          "label": "4 pclks"
+                        },
+                        {
+                          "value": "4",
+                          "label": "5 pclks"
+                        },
+                        {
+                          "value": "5",
+                          "label": "6 pclks"
+                        },
+                        {
+                          "value": "6",
+                          "label": "7 pclks"
+                        },
+                        {
+                          "value": "7",
+                          "label": "8 pclks"
+                        },
+                        {
+                          "value": "8",
+                          "label": "9 pclks"
+                        },
+                        {
+                          "value": "9",
+                          "label": "10 pclks"
+                        },
+                        {
+                          "value": "10",
+                          "label": "11 pclks"
+                        },
+                        {
+                          "value": "11",
+                          "label": "12 pclks"
+                        },
+                        {
+                          "value": "12",
+                          "label": "13 pclks"
+                        },
+                        {
+                          "value": "13",
+                          "label": "14 pclks"
+                        },
+                        {
+                          "value": "14",
+                          "label": "15 pclks"
+                        },
+                        {
+                          "value": "15",
+                          "label": "16 pclks"
+                        }
+                      ],
+                      "templateInitial": "15",
+                      "appliesWhen": {
+                        "Enable3": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "WriteDataSt3": {
+                      "label": "Data St",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 255,
+                      "templateInitial": 255,
+                      "appliesWhen": {
+                        "Enable3": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "WriteDataHold3": {
+                      "label": "Data Hold",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "0",
+                          "label": "2 pclks"
+                        },
+                        {
+                          "value": "1",
+                          "label": "3 pclks"
+                        },
+                        {
+                          "value": "2",
+                          "label": "4 pclks"
+                        },
+                        {
+                          "value": "3",
+                          "label": "5 pclks"
+                        }
+                      ],
+                      "templateInitial": "3",
+                      "appliesWhen": {
+                        "Enable3": {
+                          "eq": true
+                        }
+                      }
+                    }
+                  }
+                },
+                "ReadCfg3": {
+                  "label": "Read Configuration",
+                  "parameters": {
+                    "ReadAddSet3": {
+                      "label": "Add Set",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "0",
+                          "label": "1 pclks"
+                        },
+                        {
+                          "value": "1",
+                          "label": "2 pclks"
+                        },
+                        {
+                          "value": "2",
+                          "label": "3 pclks"
+                        },
+                        {
+                          "value": "3",
+                          "label": "4 pclks"
+                        },
+                        {
+                          "value": "4",
+                          "label": "5 pclks"
+                        },
+                        {
+                          "value": "5",
+                          "label": "6 pclks"
+                        },
+                        {
+                          "value": "6",
+                          "label": "7 pclks"
+                        },
+                        {
+                          "value": "7",
+                          "label": "8 pclks"
+                        },
+                        {
+                          "value": "8",
+                          "label": "9 pclks"
+                        },
+                        {
+                          "value": "9",
+                          "label": "10 pclks"
+                        },
+                        {
+                          "value": "10",
+                          "label": "11 pclks"
+                        },
+                        {
+                          "value": "11",
+                          "label": "12 pclks"
+                        },
+                        {
+                          "value": "12",
+                          "label": "13 pclks"
+                        },
+                        {
+                          "value": "13",
+                          "label": "14 pclks"
+                        },
+                        {
+                          "value": "14",
+                          "label": "15 pclks"
+                        },
+                        {
+                          "value": "15",
+                          "label": "16 pclks"
+                        }
+                      ],
+                      "templateInitial": "15",
+                      "appliesWhen": {
+                        "Enable3": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "ReadDataSt3": {
+                      "label": "Data St",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 255,
+                      "templateInitial": 255,
+                      "appliesWhen": {
+                        "Enable3": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "ReadDataHold3": {
+                      "label": "Data Hold",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "0",
+                          "label": "2 pclks"
+                        },
+                        {
+                          "value": "1",
+                          "label": "3 pclks"
+                        },
+                        {
+                          "value": "2",
+                          "label": "4 pclks"
+                        },
+                        {
+                          "value": "3",
+                          "label": "5 pclks"
+                        }
+                      ],
+                      "templateInitial": "3",
+                      "appliesWhen": {
+                        "Enable3": {
+                          "eq": true
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    }
+  }
+}

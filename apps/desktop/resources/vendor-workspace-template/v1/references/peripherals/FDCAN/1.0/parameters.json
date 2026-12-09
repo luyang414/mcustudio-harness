@@ -1,0 +1,653 @@
+{
+  "ipType": "FDCAN",
+  "profiles": {
+    "1.0": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "Activated": {
+              "label": "Activated",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "TX",
+                "RX"
+              ]
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "parameters": {},
+          "groups": {
+            "BasicParameters": {
+              "label": "Basic Parameters",
+              "parameters": {
+                "FrameFormat": {
+                  "label": "Frame Format",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "Classic",
+                      "label": "Classic"
+                    },
+                    {
+                      "value": "NoBitRateSwitching",
+                      "label": "FD mode without BitRate Switching"
+                    },
+                    {
+                      "value": "BitRateSwitching",
+                      "label": "FD mode with BitRate Switching"
+                    }
+                  ],
+                  "templateInitial": "Classic"
+                },
+                "Mode": {
+                  "label": "Mode",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "normal",
+                      "label": "Normal"
+                    },
+                    {
+                      "value": "restricted",
+                      "label": "Restricted Operation"
+                    },
+                    {
+                      "value": "bus_monitor",
+                      "label": "Bus Monitoring"
+                    },
+                    {
+                      "value": "internal_loopback",
+                      "label": "Internal LoopBack"
+                    },
+                    {
+                      "value": "external_loopback",
+                      "label": "External LoopBack"
+                    }
+                  ],
+                  "role": "mode",
+                  "templateInitial": "normal"
+                },
+                "AutoRetransmission": {
+                  "label": "Auto Retransmission",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "DISABLE",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "ENABLE",
+                      "label": "Enable"
+                    }
+                  ],
+                  "templateInitial": "ENABLE"
+                },
+                "TransmitPause": {
+                  "label": "Transmit Pause",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "DISABLE",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "ENABLE",
+                      "label": "Enable"
+                    }
+                  ],
+                  "templateInitial": "DISABLE"
+                },
+                "ProtocolException": {
+                  "label": "Protocol Exception",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "DISABLE",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "ENABLE",
+                      "label": "Enable"
+                    }
+                  ],
+                  "templateInitial": "ENABLE"
+                },
+                "DataPrescaler": {
+                  "label": "Data Prescaler",
+                  "type": "integer",
+                  "min": 1,
+                  "max": 32,
+                  "templateInitial": 1,
+                  "appliesWhen": {
+                    "FrameFormat": {
+                      "notIn": [
+                        "Classic"
+                      ]
+                    }
+                  }
+                },
+                "DataSyncJumpWidth": {
+                  "label": "Data Sync Jump Width",
+                  "type": "integer",
+                  "min": 1,
+                  "max": 16,
+                  "templateInitial": 2,
+                  "appliesWhen": {
+                    "FrameFormat": {
+                      "notIn": [
+                        "Classic"
+                      ]
+                    }
+                  }
+                },
+                "DataTimeSeg1": {
+                  "label": "Data Time Seg1",
+                  "type": "integer",
+                  "min": 1,
+                  "max": 32,
+                  "templateInitial": 7,
+                  "appliesWhen": {
+                    "FrameFormat": {
+                      "notIn": [
+                        "Classic"
+                      ]
+                    }
+                  }
+                },
+                "DataTimeSeg2": {
+                  "label": "Data Time Seg2",
+                  "type": "integer",
+                  "min": 1,
+                  "max": 16,
+                  "templateInitial": 2,
+                  "appliesWhen": {
+                    "FrameFormat": {
+                      "notIn": [
+                        "Classic"
+                      ]
+                    }
+                  }
+                },
+                "MessageRAMOffset": {
+                  "label": "Message RAM Offset",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 2560,
+                  "templateInitial": 0
+                },
+                "StdFiltersNbr": {
+                  "label": "Std Filters Nbr",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 28,
+                  "templateInitial": 0
+                },
+                "ExtFiltersNbr": {
+                  "label": "Ext Filters Nbr",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 8,
+                  "templateInitial": 0
+                },
+                "RxFifo0ElmtsNbr": {
+                  "label": "Rx Fifo0 Elmts Nbr",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 3,
+                  "templateInitial": 0
+                },
+                "RxFifo0ElmtSize": {
+                  "label": "Rx Fifo0 Elmt Size",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "8",
+                      "label": "8 bytes data field"
+                    },
+                    {
+                      "value": "12",
+                      "label": "12 bytes data field"
+                    },
+                    {
+                      "value": "16",
+                      "label": "16 bytes data field"
+                    },
+                    {
+                      "value": "20",
+                      "label": "20 bytes data field"
+                    },
+                    {
+                      "value": "24",
+                      "label": "24 bytes data field"
+                    },
+                    {
+                      "value": "32",
+                      "label": "32 bytes data field"
+                    },
+                    {
+                      "value": "48",
+                      "label": "48 bytes data field"
+                    },
+                    {
+                      "value": "64",
+                      "label": "64 bytes data field"
+                    }
+                  ],
+                  "templateInitial": "64"
+                },
+                "RxFifo1ElmtsNbr": {
+                  "label": "Rx Fifo1 Elmts Nbr",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 3,
+                  "templateInitial": 0
+                },
+                "RxFifo1ElmtSize": {
+                  "label": "Rx Fifo1 Elmt Size",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "8",
+                      "label": "8 bytes data field"
+                    },
+                    {
+                      "value": "12",
+                      "label": "12 bytes data field"
+                    },
+                    {
+                      "value": "16",
+                      "label": "16 bytes data field"
+                    },
+                    {
+                      "value": "20",
+                      "label": "20 bytes data field"
+                    },
+                    {
+                      "value": "24",
+                      "label": "24 bytes data field"
+                    },
+                    {
+                      "value": "32",
+                      "label": "32 bytes data field"
+                    },
+                    {
+                      "value": "48",
+                      "label": "48 bytes data field"
+                    },
+                    {
+                      "value": "64",
+                      "label": "64 bytes data field"
+                    }
+                  ],
+                  "templateInitial": "64"
+                },
+                "RxBuffersNbr": {
+                  "label": "Rx Buffers Nbr",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 6,
+                  "templateInitial": 0
+                },
+                "RxBufferSize": {
+                  "label": "Rx Buffers Size",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "8",
+                      "label": "8 bytes data field"
+                    },
+                    {
+                      "value": "12",
+                      "label": "12 bytes data field"
+                    },
+                    {
+                      "value": "16",
+                      "label": "16 bytes data field"
+                    },
+                    {
+                      "value": "20",
+                      "label": "20 bytes data field"
+                    },
+                    {
+                      "value": "24",
+                      "label": "24 bytes data field"
+                    },
+                    {
+                      "value": "32",
+                      "label": "32 bytes data field"
+                    },
+                    {
+                      "value": "48",
+                      "label": "48 bytes data field"
+                    },
+                    {
+                      "value": "64",
+                      "label": "64 bytes data field"
+                    }
+                  ],
+                  "templateInitial": "64"
+                },
+                "TxEventsNbr": {
+                  "label": "Tx Events Nbr",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 3,
+                  "templateInitial": 0
+                },
+                "TxBuffersNbr": {
+                  "label": "Tx Buffers Nbr",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 3,
+                  "templateInitial": 0
+                },
+                "TxFifoQueueElmtsNbr": {
+                  "label": "Tx Fifo Queue Elmts Nbr",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 3,
+                  "templateInitial": 0
+                },
+                "TxFifoQueueMode": {
+                  "label": "Tx Fifo Queue Mode",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "fifo",
+                      "label": "FIFO"
+                    },
+                    {
+                      "value": "queue",
+                      "label": "Queue"
+                    }
+                  ],
+                  "templateInitial": "fifo"
+                },
+                "TxElmtSize": {
+                  "label": "Tx Elmt Size",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "8",
+                      "label": "8 bytes data field"
+                    },
+                    {
+                      "value": "12",
+                      "label": "12 bytes data field"
+                    },
+                    {
+                      "value": "16",
+                      "label": "16 bytes data field"
+                    },
+                    {
+                      "value": "20",
+                      "label": "20 bytes data field"
+                    },
+                    {
+                      "value": "24",
+                      "label": "24 bytes data field"
+                    },
+                    {
+                      "value": "32",
+                      "label": "32 bytes data field"
+                    },
+                    {
+                      "value": "48",
+                      "label": "48 bytes data field"
+                    },
+                    {
+                      "value": "64",
+                      "label": "64 bytes data field"
+                    }
+                  ],
+                  "templateInitial": "64"
+                }
+              }
+            },
+            "BitTimingsParameters": {
+              "label": "Bit Timings Parameters",
+              "parameters": {
+                "Prescaler": {
+                  "label": "Nominal Prescaler",
+                  "type": "integer",
+                  "min": 1,
+                  "max": 512,
+                  "templateInitial": 1
+                },
+                "TimeSegment1": {
+                  "label": "Nominal Time Seg1",
+                  "type": "integer",
+                  "min": 1,
+                  "max": 256,
+                  "templateInitial": 16
+                },
+                "TimeSegment2": {
+                  "label": "Nominal Time Seg2",
+                  "type": "integer",
+                  "min": 1,
+                  "max": 128,
+                  "templateInitial": 4
+                },
+                "SyncJumpWidth": {
+                  "label": "ReSynchronization Jump Width",
+                  "type": "integer",
+                  "min": 1,
+                  "max": 128,
+                  "templateInitial": 4
+                }
+              }
+            },
+            "FilterParameters": {
+              "label": "Filter Parameters",
+              "parameters": {
+                "FilterEnable": {
+                  "label": "Enable",
+                  "type": "boolean",
+                  "templateInitial": false
+                },
+                "IdType": {
+                  "label": "ID Type",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "standard",
+                      "label": "Standard"
+                    },
+                    {
+                      "value": "extended",
+                      "label": "Extended"
+                    }
+                  ],
+                  "templateInitial": "standard"
+                },
+                "FilterConfig": {
+                  "label": "Filter Config",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "disable",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "rx_fifo_0",
+                      "label": "Store in Rx FIFO 0 if filter matches"
+                    },
+                    {
+                      "value": "rx_fifo_1",
+                      "label": "Store in Rx FIFO 1 if filter matches"
+                    },
+                    {
+                      "value": "reject",
+                      "label": "Reject ID if filter matches"
+                    },
+                    {
+                      "value": "high_priority",
+                      "label": "Set high priority if filter matches"
+                    },
+                    {
+                      "value": "high_priority_rx_fifo_0",
+                      "label": "Set high priority and store in FIFO 0 if filter matches"
+                    },
+                    {
+                      "value": "high_priority_rx_fifo_1",
+                      "label": "Set high priority and store in FIFO 1 if filter matches"
+                    },
+                    {
+                      "value": "rx_buffer",
+                      "label": "Store into Rx Buffer, configuration of FilterType ignored"
+                    }
+                  ],
+                  "templateInitial": "disable"
+                },
+                "FilterType": {
+                  "label": "Filter Type",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "range",
+                      "label": "Range filter from FilterID1 to FilterID2"
+                    },
+                    {
+                      "value": "dual",
+                      "label": "Dual ID filter for FilterID1 or FilterID2"
+                    },
+                    {
+                      "value": "mask",
+                      "label": "Classic filter: FilterID1 = filter, FilterID2 = mask"
+                    },
+                    {
+                      "value": "range_no_eidm",
+                      "label": "Range filter from FilterID1 to FilterID2, EIDM mask not applied",
+                      "disabledWhen": {
+                        "IdType": {
+                          "eq": "standard"
+                        }
+                      }
+                    }
+                  ],
+                  "templateInitial": "range",
+                  "appliesWhen": {
+                    "FilterConfig": {
+                      "notIn": [
+                        "rx_buffer"
+                      ]
+                    }
+                  }
+                },
+                "RxBufferIndex": {
+                  "label": "Rx Buffer Index",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 5,
+                  "templateInitial": 0,
+                  "appliesWhen": {
+                    "FilterConfig": {
+                      "eq": "rx_buffer"
+                    }
+                  }
+                }
+              }
+            },
+            "GlobalFilterParameters": {
+              "label": "Global Filter",
+              "parameters": {
+                "NonMatchingStd": {
+                  "label": "Non-matching Std Frames",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "accept_rx_fifo_0",
+                      "label": "Accept in Rx FIFO 0"
+                    },
+                    {
+                      "value": "accept_rx_fifo_1",
+                      "label": "Accept in Rx FIFO 1"
+                    },
+                    {
+                      "value": "reject",
+                      "label": "Reject"
+                    }
+                  ],
+                  "templateInitial": "accept_rx_fifo_0"
+                },
+                "NonMatchingExt": {
+                  "label": "Non-matching Ext Frames",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "accept_rx_fifo_0",
+                      "label": "Accept in Rx FIFO 0"
+                    },
+                    {
+                      "value": "accept_rx_fifo_1",
+                      "label": "Accept in Rx FIFO 1"
+                    },
+                    {
+                      "value": "reject",
+                      "label": "Reject"
+                    }
+                  ],
+                  "templateInitial": "accept_rx_fifo_0"
+                },
+                "RejectRemoteStd": {
+                  "label": "Reject Remote Std Frames",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "filter_remote",
+                      "label": "Filter remote frames"
+                    },
+                    {
+                      "value": "reject_remote",
+                      "label": "Reject all remote frames"
+                    }
+                  ],
+                  "templateInitial": "filter_remote"
+                },
+                "RejectRemoteExt": {
+                  "label": "Reject Remote Ext Frames",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "filter_remote",
+                      "label": "Filter remote frames"
+                    },
+                    {
+                      "value": "reject_remote",
+                      "label": "Reject all remote frames"
+                    }
+                  ],
+                  "templateInitial": "filter_remote"
+                }
+              }
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    }
+  }
+}

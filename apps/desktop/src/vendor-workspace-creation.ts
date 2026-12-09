@@ -1,8 +1,10 @@
-import { constants, copyFileSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
-import { basename, dirname, isAbsolute, join } from 'node:path'
+import { createHash } from 'node:crypto'
+import { constants, copyFileSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
+import { basename, dirname, isAbsolute, join, relative } from 'node:path'
+import { updateProjectResourceGrant } from '@mcustudio/workspace-fs'
 import { runGitInit } from './project-git.js'
 import { isVendorWorkspaceId, type VendorWorkspaceReceipt } from './vendor-workspace-contract.js'
-import { bundledVendorWorkspacePin, readVendorWorkspaceSnapshot, vendorWorkspaceManifest, type VendorWorkspaceSnapshotPin } from './vendor-workspace-snapshot.js'
+import { bundledVendorWorkspacePin, readVendorWorkspaceSnapshot, vendorWorkspaceSkills, vendorWorkspaceSkillReferences, vendorWorkspaceManifest, type VendorWorkspaceSnapshotPin } from './vendor-workspace-snapshot.js'
 
 export function vendorWorkspaceParent(path: string) {
   if (!isAbsolute(path)) throw new Error('请选择绝对路径作为父目录。')
@@ -24,6 +26,7 @@ function stillSameDirectory(expected: DirectoryIdentity): boolean {
 type Options = {
   readonly parent: DirectoryIdentity | undefined
   readonly snapshotRoot: string
+  readonly preferenceRoot?: string
   readonly pin?: VendorWorkspaceSnapshotPin
   readonly assertAllowed: (target: string) => void
   readonly init?: typeof runGitInit
@@ -37,6 +40,22 @@ function assertVacant(target: string): void {
   const name = basename(target).toLowerCase()
   if (readdirSync(dirname(target)).some(entry => entry.toLowerCase() === name)) {
     throw new Error('目标已存在，请选择其他厂商 ID 或父目录。')
+  }
+}
+
+export function grantVendorWorkspaceGuidance(root: string, preferenceRoot: string, files: ReadonlyMap<string, Buffer>): void {
+  for (const path of ['AGENTS.md', ...vendorWorkspaceSkills, ...vendorWorkspaceSkillReferences]) {
+    const expected = files.get(path)
+    if (expected === undefined) throw new Error(`厂商仓模板缺少 ${path}`)
+    const grant = path === 'AGENTS.md' ? { path } : { path, sha256: createHash('sha256').update(expected).digest('hex') }
+    updateProjectResourceGrant(root, preferenceRoot, path, grant, () => {
+      const target = join(root, path)
+      const stat = lstatSync(target)
+      if (!stat.isFile() || stat.nlink !== 1 || stat.size !== expected.length
+        || relative(target, realpathSync.native(target)) !== '' || !readFileSync(target).equals(expected)) {
+        throw new Error(`${path} 与建仓模板不一致`)
+      }
+    })
   }
 }
 
@@ -130,7 +149,16 @@ export async function createVendorWorkspace(raw: unknown, options: Options): Pro
     if (!stillSameDirectory(staging)) throw new Error('暂存目录已变化。')
     publishWorkspace(stage, target)
     const cleanupWarning = cleanStage()
-    return { projectRoot: target, source: pin, git, ...(cleanupWarning === undefined ? {} : { cleanupWarning }) }
+    let guidanceWarning: string | undefined
+    if (options.preferenceRoot !== undefined) {
+      try { grantVendorWorkspaceGuidance(target, options.preferenceRoot, files) }
+      catch (error) { guidanceWarning = `厂商仓指导文件已生成，Studio 授权失败：${describe(error)}` }
+    }
+    return {
+      projectRoot: target, source: pin, git,
+      ...(cleanupWarning === undefined ? {} : { cleanupWarning }),
+      ...(guidanceWarning === undefined ? {} : { guidanceWarning }),
+    }
   } catch (error) {
     const cleanupWarning = cleanStage()
     throw new Error(`${step}失败（${target}）：${describe(error)}${cleanupWarning === undefined ? '' : `。 ${cleanupWarning}`}`, { cause: error })

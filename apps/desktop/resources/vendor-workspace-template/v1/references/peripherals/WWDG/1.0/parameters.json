@@ -1,0 +1,95 @@
+{
+  "ipType": "WWDG",
+  "profiles": {
+    "1.0": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "Activated": {
+              "label": "Activated",
+              "type": "boolean",
+              "templateInitial": false
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "parameters": {
+            "Prescaler": {
+              "label": "WWDG counter clock prescaler",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "1",
+                  "label": "1"
+                },
+                {
+                  "value": "2",
+                  "label": "2"
+                },
+                {
+                  "value": "4",
+                  "label": "4"
+                },
+                {
+                  "value": "8",
+                  "label": "8"
+                }
+              ],
+              "templateInitial": "1"
+            },
+            "WindowValue": {
+              "label": "WWDG window value",
+              "type": "integer",
+              "min": 64,
+              "max": 127,
+              "templateInitial": 64
+            },
+            "Counter": {
+              "label": "WWDG free-running downcounter value",
+              "type": "integer",
+              "min": 64,
+              "max": 127,
+              "templateInitial": 64
+            },
+            "EWIMode": {
+              "label": "Early wakeup interrupt",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "Disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "Enable",
+                  "label": "Enable"
+                }
+              ],
+              "templateInitial": "Disable"
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,362 @@
+{
+  "ipType": "EPWM",
+  "version": "1.0",
+  "sources": [
+    {
+      "path": "v3/ips/EPWM/ui/1.0.cjs",
+      "sha256": "656b272b3fd890c5c35eb9c1b5e57559b7226581bd640412cee5f0047a21a7d9"
+    }
+  ],
+  "gaps": [
+    {
+      "profile": "1.0",
+      "field": "Parameter.DeadBand.REDPolarity",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.DeadBand.FEDPolarity",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.DeadBand.REDCount",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.DeadBand.FEDCount",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.DeadBand.DBCounterClock",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.TripZone.TZSignal",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.TripZone.TZActionA",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.TripZone.TZActionB",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.TripZone.TZInputSel",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.TripZone.CBCInterrupt",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.TripZone.OSTInterrupt",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.TripZone.DCAEVT1ActionPWMA",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.TripZone.DCAEVT2ActionPWMA",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.TripZone.DCBEVT1ActionPWMB",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.TripZone.DCBEVT2ActionPWMB",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.TripZone.DCAEVT1Interrupt",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.TripZone.DCAEVT2Interrupt",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.TripZone.DCBEVT1Interrupt",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.TripZone.DCBEVT2Interrupt",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.DigitalCompare.DCEventType",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.DigitalCompare.DCHighTripInput",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.DigitalCompare.DCHighTripCombinationInput",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.DigitalCompare.DCLowTripInput",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.DigitalCompare.DCLowTripCombinationInput",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.DigitalCompare.DCEvt1Condition",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.DigitalCompare.DCEvt2Condition",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.DigitalCompare.DCEvt1SignalSource",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.DigitalCompare.DCEvt2SignalSource",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.DigitalCompare.DCEvt1SyncMode",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.DigitalCompare.DCEvt2SyncMode",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.DigitalCompare.DCGenerateAdcSoc",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.DigitalCompare.DCGenerateSyncout",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.DigitalCompare.HXBarEnable",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.DigitalCompare.HXBarNumber",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.DigitalCompare.HXBarMuxNumber",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.DigitalCompare.HXBarMuxSelect",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.DigitalCompare.HXBarPolarity",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.DigitalCompare.DCFilterEnable",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.DigitalCompare.DCFilterSource",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.DigitalCompare.DCFilterEdgeMode",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.DigitalCompare.DCFilterEdgeCount",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.DigitalCompare.DCBlankingEnable",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.DigitalCompare.DCBlankingWindowStart",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.DigitalCompare.DCBlankingOffset",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.DigitalCompare.DCBlankingLength",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.DigitalCompare.DCBlankingInvert",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.AdvancedTrip.AdvTZActionAU",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.AdvancedTrip.AdvTZActionAD",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.AdvancedTrip.AdvTZActionBU",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.AdvancedTrip.AdvTZActionBD",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.AdvancedTrip.AdvDCA1ActionAU",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.AdvancedTrip.AdvDCA1ActionAD",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.AdvancedTrip.AdvDCA2ActionAU",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.AdvancedTrip.AdvDCA2ActionAD",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.AdvancedTrip.AdvDCB1ActionBU",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.AdvancedTrip.AdvDCB1ActionBD",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.AdvancedTrip.AdvDCB2ActionBU",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.AdvancedTrip.AdvDCB2ActionBD",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.HighResolution.HRChannel",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.HighResolution.MEPEdge",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.HighResolution.HRValue",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.ADCTrigger.SOCType",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.ADCTrigger.SOCSource",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Sync.SyncOutMode",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Chopper.CHPDutyCycle",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Chopper.CHPFreq",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Chopper.CHPFirstPulseWidth",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.UpdateInterrupt.IntSource",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.UpdateInterrupt.IntEventCount",
+      "reason": "dynamic_condition"
+    }
+  ],
+  "differences": {
+    "added": [],
+    "removed": [],
+    "changed": []
+  }
+}

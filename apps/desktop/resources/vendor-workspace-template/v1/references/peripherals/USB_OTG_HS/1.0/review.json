@@ -1,0 +1,76 @@
+{
+  "ipType": "USB_OTG_HS",
+  "version": "1.0",
+  "sources": [
+    {
+      "path": "v3/ips/USB_OTG_HS/ui/1.0.cjs",
+      "sha256": "f82a956fa500e8093752be5b4144bd577c5bbe1a11e1c0773eb7e4135e7031f2"
+    }
+  ],
+  "gaps": [
+    {
+      "profile": "1.0",
+      "field": "MODE.ActivateSOF",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "checkbox",
+        "signals": [
+          "SOF"
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "MODE.ActivateVBUS",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "checkbox",
+        "signals": [
+          "VBUS"
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.BaseConfig.VBUSSensing",
+      "reason": "unavailable_dependency",
+      "dependencies": [
+        "Mode",
+        "ActivateVBUS",
+        "ActivateVBUS"
+      ],
+      "shape": {
+        "type": "select",
+        "options": [
+          "Enabled",
+          "Disabled"
+        ],
+        "appliesWhen": {
+          "Mode": {
+            "eq": "Device_Only"
+          }
+        }
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.BaseConfig.SignalStartOfFrame",
+      "reason": "unavailable_dependency",
+      "dependencies": [
+        "ActivateSOF"
+      ],
+      "shape": {
+        "type": "select",
+        "options": [
+          "Enabled",
+          "Disabled"
+        ]
+      }
+    }
+  ],
+  "differences": {
+    "added": [],
+    "removed": [],
+    "changed": []
+  }
+}

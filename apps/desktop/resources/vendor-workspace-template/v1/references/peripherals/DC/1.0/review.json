@@ -1,0 +1,369 @@
+{
+  "ipType": "DC",
+  "version": "1.0",
+  "sources": [
+    {
+      "path": "v3/ips/DC/ui/1.0.cjs",
+      "sha256": "c276ca7009162e9a05b4f55e6b0697220ef6378f18fcd4f676b7886ee77be378"
+    }
+  ],
+  "gaps": [
+    {
+      "profile": "1.0",
+      "field": "MODE.Interface",
+      "reason": "initial_value_requires_review"
+    },
+    {
+      "profile": "1.0",
+      "field": "MODE.DBIWidth",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          {
+            "value": "8BIT",
+            "signals": [
+              "=DBI_D0",
+              "=DBI_D1",
+              "=DBI_D2",
+              "=DBI_D3",
+              "=DBI_D4",
+              "=DBI_D5",
+              "=DBI_D6",
+              "=DBI_D7"
+            ]
+          },
+          {
+            "value": "9BIT",
+            "signals": [
+              "=DBI_D0",
+              "=DBI_D1",
+              "=DBI_D2",
+              "=DBI_D3",
+              "=DBI_D4",
+              "=DBI_D5",
+              "=DBI_D6",
+              "=DBI_D7",
+              "=DBI_D8"
+            ]
+          },
+          {
+            "value": "16BIT",
+            "signals": [
+              "=DBI_D0",
+              "=DBI_D1",
+              "=DBI_D2",
+              "=DBI_D3",
+              "=DBI_D4",
+              "=DBI_D5",
+              "=DBI_D6",
+              "=DBI_D7",
+              "=DBI_D8",
+              "=DBI_D9",
+              "=DBI_D10",
+              "=DBI_D11",
+              "=DBI_D12",
+              "=DBI_D13",
+              "=DBI_D14",
+              "=DBI_D15"
+            ]
+          }
+        ],
+        "appliesWhen": {
+          "Interface": {
+            "eq": "DBI"
+          }
+        }
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "MODE.DPIFormat",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          {
+            "value": "RGB888",
+            "signals": [
+              "=LCD_R0",
+              "=LCD_R1",
+              "=LCD_R2",
+              "=LCD_R3",
+              "=LCD_R4",
+              "=LCD_R5",
+              "=LCD_R6",
+              "=LCD_R7",
+              "=LCD_G0",
+              "=LCD_G1",
+              "=LCD_G2",
+              "=LCD_G3",
+              "=LCD_G4",
+              "=LCD_G5",
+              "=LCD_G6",
+              "=LCD_G7",
+              "=LCD_B0",
+              "=LCD_B1",
+              "=LCD_B2",
+              "=LCD_B3",
+              "=LCD_B4",
+              "=LCD_B5",
+              "=LCD_B6",
+              "=LCD_B7"
+            ]
+          },
+          {
+            "value": "RGB666_CFG1",
+            "signals": [
+              "=LCD_R0",
+              "=LCD_R1",
+              "=LCD_R2",
+              "=LCD_R3",
+              "=LCD_R4",
+              "=LCD_R5",
+              "=LCD_G0",
+              "=LCD_G1",
+              "=LCD_G2",
+              "=LCD_G3",
+              "=LCD_G4",
+              "=LCD_G5",
+              "=LCD_B0",
+              "=LCD_B1",
+              "=LCD_B2",
+              "=LCD_B3",
+              "=LCD_B4",
+              "=LCD_B5"
+            ]
+          },
+          {
+            "value": "RGB666_CFG2",
+            "signals": [
+              "=LCD_R0",
+              "=LCD_R1",
+              "=LCD_R2",
+              "=LCD_R3",
+              "=LCD_R4",
+              "=LCD_R5",
+              "=LCD_G0",
+              "=LCD_G1",
+              "=LCD_G2",
+              "=LCD_G3",
+              "=LCD_G4",
+              "=LCD_G5",
+              "=LCD_B0",
+              "=LCD_B1",
+              "=LCD_B2",
+              "=LCD_B3",
+              "=LCD_B4",
+              "=LCD_B5"
+            ]
+          },
+          {
+            "value": "RGB565_CFG1",
+            "signals": [
+              "=LCD_R0",
+              "=LCD_R1",
+              "=LCD_R2",
+              "=LCD_R3",
+              "=LCD_R4",
+              "=LCD_G0",
+              "=LCD_G1",
+              "=LCD_G2",
+              "=LCD_G3",
+              "=LCD_G4",
+              "=LCD_G5",
+              "=LCD_B0",
+              "=LCD_B1",
+              "=LCD_B2",
+              "=LCD_B3",
+              "=LCD_B4"
+            ]
+          },
+          {
+            "value": "RGB565_CFG2",
+            "signals": [
+              "=LCD_R0",
+              "=LCD_R1",
+              "=LCD_R2",
+              "=LCD_R3",
+              "=LCD_R4",
+              "=LCD_G0",
+              "=LCD_G1",
+              "=LCD_G2",
+              "=LCD_G3",
+              "=LCD_G4",
+              "=LCD_G5",
+              "=LCD_B0",
+              "=LCD_B1",
+              "=LCD_B2",
+              "=LCD_B3",
+              "=LCD_B4"
+            ]
+          },
+          {
+            "value": "RGB565_CFG3",
+            "signals": [
+              "=LCD_R0",
+              "=LCD_R1",
+              "=LCD_R2",
+              "=LCD_R3",
+              "=LCD_R4",
+              "=LCD_G0",
+              "=LCD_G1",
+              "=LCD_G2",
+              "=LCD_G3",
+              "=LCD_G4",
+              "=LCD_G5",
+              "=LCD_B0",
+              "=LCD_B1",
+              "=LCD_B2",
+              "=LCD_B3",
+              "=LCD_B4"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.ResolutionX",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": "0",
+        "max": "65535"
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.ResolutionY",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": "0",
+        "max": "65535"
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.PREDIV",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": "0",
+        "max": "31"
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.BGcolor",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "color"
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.DPIHSPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "DC_HSPOLARITY_AH",
+          "DC_HSPOLARITY_AL"
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.DPIVSPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "DC_VSPOLARITY_AH",
+          "DC_VSPOLARITY_AL"
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.DPIDEPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "DC_DEPOLARITY_AH",
+          "DC_DEPOLARITY_AL"
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.DPIHorizontalBackPorch",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": "0",
+        "max": "65535"
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.DPIHorizontalFrontPorch",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": "0",
+        "max": "65535"
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.DPIHorizontalBlanking",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": "0",
+        "max": "65535"
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.DPIVerticalBackPorch",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": "0",
+        "max": "65535"
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.DPIVerticalFrontPorch",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": "0",
+        "max": "65535"
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.DPIVerticalBlanking",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": "0",
+        "max": "65535"
+      }
+    }
+  ],
+  "differences": {
+    "added": [],
+    "removed": [],
+    "changed": []
+  }
+}

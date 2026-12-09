@@ -1,0 +1,107 @@
+{
+  "ipType": "PWM",
+  "version": "4.0",
+  "sources": [
+    {
+      "path": "v3/ips/PWM/ui/4.0/ui.cjs",
+      "sha256": "02485f95b2aeb726508bd8b8e3071d58072e9dcf5afc107b7e1cb6a7f1d3ee52"
+    }
+  ],
+  "gaps": [
+    {
+      "profile": "4.0",
+      "field": "Parameter.Channel1_Dynamic.Channel1_Mode_PWM",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "pwm1",
+          "pwm2"
+        ]
+      }
+    },
+    {
+      "profile": "4.0",
+      "field": "Parameter.Channel1_Dynamic.Channel1_Pulse",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": "1023"
+      }
+    },
+    {
+      "profile": "4.0",
+      "field": "Parameter.Channel1_Dynamic.Channel1_OutputComparePreload",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "4.0",
+      "field": "Parameter.Channel1_Dynamic.Channel1_CHPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "high",
+          "low"
+        ]
+      }
+    }
+  ],
+  "differences": {
+    "added": [],
+    "removed": [
+      "MODE.ActiveBreakInput",
+      "MODE.Channel2",
+      "MODE.Channel3",
+      "MODE.Channel4",
+      "MODE.ClockSource",
+      "Parameter.BreakOutputConfig.AutomaticOutputState",
+      "Parameter.BreakOutputConfig.DeadTime",
+      "Parameter.BreakOutputConfig.LockConfiguration",
+      "Parameter.BreakStateConfig.BreakPolarity",
+      "Parameter.BreakStateConfig.BreakState",
+      "Parameter.Channel1_Dynamic.Channel1_CHNPolarity",
+      "Parameter.Channel1_Dynamic.Channel1_CHNState",
+      "Parameter.Channel1_Dynamic.Channel1_CHState",
+      "Parameter.Channel2_Dynamic.Channel2_CHNPolarity",
+      "Parameter.Channel2_Dynamic.Channel2_CHNState",
+      "Parameter.Channel2_Dynamic.Channel2_CHPolarity",
+      "Parameter.Channel2_Dynamic.Channel2_CHState",
+      "Parameter.Channel2_Dynamic.Channel2_Mode_PWM",
+      "Parameter.Channel2_Dynamic.Channel2_OutputComparePreload",
+      "Parameter.Channel2_Dynamic.Channel2_Pulse",
+      "Parameter.Channel3_Dynamic.Channel3_CHNPolarity",
+      "Parameter.Channel3_Dynamic.Channel3_CHNState",
+      "Parameter.Channel3_Dynamic.Channel3_CHPolarity",
+      "Parameter.Channel3_Dynamic.Channel3_CHState",
+      "Parameter.Channel3_Dynamic.Channel3_Mode_PWM",
+      "Parameter.Channel3_Dynamic.Channel3_OutputComparePreload",
+      "Parameter.Channel3_Dynamic.Channel3_Pulse",
+      "Parameter.Channel4_Dynamic.Channel4_CHNPolarity",
+      "Parameter.Channel4_Dynamic.Channel4_CHNState",
+      "Parameter.Channel4_Dynamic.Channel4_CHPolarity",
+      "Parameter.Channel4_Dynamic.Channel4_CHState",
+      "Parameter.Channel4_Dynamic.Channel4_Mode_PWM",
+      "Parameter.Channel4_Dynamic.Channel4_OutputComparePreload",
+      "Parameter.Channel4_Dynamic.Channel4_Pulse",
+      "Parameter.Clock.ClockFilter",
+      "Parameter.Clock.ClockPolarity",
+      "Parameter.Clock.ClockPrescaler",
+      "Parameter.CounterSettings.InternalClockDivision"
+    ],
+    "changed": [
+      "MODE.Channel1",
+      "Parameter.Channel1_Dynamic.Channel1_Pulse",
+      "Parameter.CounterSettings.CounterPeriod",
+      "Parameter.CounterSettings.Prescaler"
+    ]
+  }
+}

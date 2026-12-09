@@ -80,6 +80,40 @@ function errorCode(action: () => unknown): string | undefined {
   return undefined
 }
 
+it('checks inherited file digests against a peripheral package’s locked base manifest', () => {
+  const source = buildSource()
+  const path = 'references/notes.md'
+  const manifestPath = join(source, 'manifest.json')
+  const { content_fingerprint: _fingerprint, ...base } = JSON.parse(readFileSync(manifestPath, 'utf8'))
+  base.capabilities = []
+  base.version = '0.0.1'
+  const fingerprint = projectSkillDigest(base)
+  const coveragePath = 'references/knowledge/coverage.json'
+  const basePath = 'references/knowledge/base-package-manifest.json'
+  const writeCandidate = (notes: string) => {
+    const files = new Map([
+      [path, notes],
+      [basePath, JSON.stringify({ ...base, content_fingerprint: fingerprint })],
+      [coveragePath, JSON.stringify({ format: 'mcu-coverage-sample/1', gaps: [],
+        basePackage: { packageId: base.package_id, version: base.version, contentFingerprint: fingerprint },
+        items: [{ ipType: 'USART', status: 'covered', parts: ['DEMO-1'], scope: 'USART1', gaps: [] }],
+      })],
+    ])
+    for (const [file, data] of files) writeFileSync(join(source, file), data)
+    const payload = { ...base, version: '0.1.1', capabilities: ['usart'],
+      files: [...base.files.filter((entry: { path: string }) => entry.path !== path),
+        ...[...files].map(([file, data]) => ({ path: file, bytes: Buffer.byteLength(data), sha256: sha256(data) }))],
+    }
+    writeFileSync(manifestPath, JSON.stringify({ ...payload, content_fingerprint: projectSkillDigest(payload) }))
+  }
+  mkdirSync(join(source, 'references', 'knowledge'))
+  const store = new KnowledgeSkillStore({ root: temp() })
+  writeCandidate('# Notes\n')
+  expect(store.inspect(source).manifest.version).toBe('0.1.1')
+  writeCandidate('# Changed inherited notes\n')
+  expect(() => store.install(source)).toThrow(/inherited file.*references\/notes.md/u)
+})
+
 describe('用户级知识库 Skill 存储', () => {
   it('安装、登记、解析并重复复用同一版本', () => {
     const source = buildSource()

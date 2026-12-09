@@ -1,0 +1,165 @@
+{
+  "ipType": "LPTIM",
+  "version": "4.0",
+  "sources": [
+    {
+      "path": "v3/ips/LPTIM/ui/4.0.cjs",
+      "sha256": "0cd867fed0e71eeb02ec772092f43742dd25d0234ac9a08747e2fcd71385680f"
+    }
+  ],
+  "gaps": [
+    {
+      "profile": "4.0",
+      "field": "MODE.ExternalTrigger",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "checkbox",
+        "signals": [
+          "ETR"
+        ]
+      }
+    },
+    {
+      "profile": "4.0",
+      "field": "MODE.Waveform",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "checkbox",
+        "signals": [
+          "OUT"
+        ]
+      }
+    },
+    {
+      "profile": "4.0",
+      "field": "Parameter.Clock.ClockPrescaler",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "1",
+          "2",
+          "4",
+          "8",
+          "16",
+          "32",
+          "64",
+          "128"
+        ]
+      }
+    },
+    {
+      "profile": "4.0",
+      "field": "Parameter.Clock.ClockPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Rising",
+          "Falling",
+          "Rising_Falling"
+        ]
+      }
+    },
+    {
+      "profile": "4.0",
+      "field": "Parameter.Clock.ClockSampleTime",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "0",
+          "2",
+          "4",
+          "8"
+        ]
+      }
+    },
+    {
+      "profile": "4.0",
+      "field": "Parameter.Preload.UpdateMode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Immediate",
+          "EndOfPeriod"
+        ]
+      }
+    },
+    {
+      "profile": "4.0",
+      "field": "Parameter.Trigger.TriggerSource",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Software",
+          "GPIO",
+          "RTC_Alarm",
+          "COMP1_OUT",
+          "COMP2_OUT"
+        ]
+      }
+    },
+    {
+      "profile": "4.0",
+      "field": "Parameter.Trigger.ActiveEdge",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Rising",
+          "Falling"
+        ]
+      }
+    },
+    {
+      "profile": "4.0",
+      "field": "Parameter.Trigger.SampleTime",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "0",
+          "2",
+          "4",
+          "8"
+        ]
+      }
+    },
+    {
+      "profile": "4.0",
+      "field": "Parameter.Output.OutputPolarity",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "High",
+          "Low"
+        ]
+      }
+    }
+  ],
+  "differences": {
+    "added": [
+      "MODE.ExternalTrigger",
+      "MODE.LPTIMMode",
+      "MODE.Waveform",
+      "Parameter.Clock.ClockPolarity",
+      "Parameter.Clock.ClockPrescaler",
+      "Parameter.Clock.ClockSampleTime",
+      "Parameter.Output.OutputPolarity",
+      "Parameter.Preload.UpdateMode",
+      "Parameter.Trigger.ActiveEdge",
+      "Parameter.Trigger.SampleTime",
+      "Parameter.Trigger.TriggerSource"
+    ],
+    "removed": [
+      "MODE.Activated",
+      "Parameter.ClockPrescaler",
+      "Parameter.UpdateMode"
+    ],
+    "changed": []
+  }
+}

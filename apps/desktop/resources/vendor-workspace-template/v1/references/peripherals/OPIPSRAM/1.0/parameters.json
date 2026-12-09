@@ -1,0 +1,234 @@
+{
+  "ipType": "OPIPSRAM",
+  "profiles": {
+    "1.0": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "Activated": {
+              "label": "Activated",
+              "type": "boolean",
+              "templateInitial": false
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "parameters": {
+            "ClockDiv": {
+              "label": "Clock Division",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "OPIPSRAM_CLK_DIV_1",
+                  "label": "Div 1"
+                },
+                {
+                  "value": "OPIPSRAM_CLK_DIV_2",
+                  "label": "Div 2"
+                },
+                {
+                  "value": "OPIPSRAM_CLK_DIV_3",
+                  "label": "Div 3"
+                },
+                {
+                  "value": "OPIPSRAM_CLK_DIV_4",
+                  "label": "Div 4"
+                }
+              ],
+              "templateInitial": "OPIPSRAM_CLK_DIV_1"
+            },
+            "ChipSize": {
+              "label": "Chip Size",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "OPIPSRAM_CHIP_SIZE_8M",
+                  "label": "8 Mbits"
+                },
+                {
+                  "value": "OPIPSRAM_CHIP_SIZE_16M",
+                  "label": "16 Mbits"
+                },
+                {
+                  "value": "OPIPSRAM_CHIP_SIZE_32M",
+                  "label": "32 Mbits"
+                },
+                {
+                  "value": "OPIPSRAM_CHIP_SIZE_64M",
+                  "label": "64 Mbits"
+                }
+              ],
+              "templateInitial": "OPIPSRAM_CHIP_SIZE_64M"
+            },
+            "ReadLatency": {
+              "label": "Read Latency",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "OPIPSRAM_READ_LATENCY_3_VARIABLE",
+                  "label": "3 cycles (66MHz)"
+                },
+                {
+                  "value": "OPIPSRAM_READ_LATENCY_4_VARIABLE",
+                  "label": "4 cycles (109MHz)"
+                },
+                {
+                  "value": "OPIPSRAM_READ_LATENCY_5_VARIABLE",
+                  "label": "5 cycles (133MHz)"
+                },
+                {
+                  "value": "OPIPSRAM_READ_LATENCY_6_VARIABLE",
+                  "label": "6 cycles (166MHz)"
+                },
+                {
+                  "value": "OPIPSRAM_READ_LATENCY_7_VARIABLE",
+                  "label": "7 cycles (200MHz)"
+                },
+                {
+                  "value": "OPIPSRAM_READ_LATENCY_8_VARIABLE",
+                  "label": "8 cycles (225MHz/250MHz)"
+                }
+              ],
+              "templateInitial": "OPIPSRAM_READ_LATENCY_7_VARIABLE"
+            },
+            "WriteLatency": {
+              "label": "Write Latency",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "OPIPSRAM_WRITE_LATENCY_3",
+                  "label": "3 cycles (66MHz)"
+                },
+                {
+                  "value": "OPIPSRAM_WRITE_LATENCY_4",
+                  "label": "4 cycles (104MHz)"
+                },
+                {
+                  "value": "OPIPSRAM_WRITE_LATENCY_5",
+                  "label": "5 cycles (133MHz)"
+                },
+                {
+                  "value": "OPIPSRAM_WRITE_LATENCY_6",
+                  "label": "6 cycles (166MHz)"
+                },
+                {
+                  "value": "OPIPSRAM_WRITE_LATENCY_7",
+                  "label": "7 cycles (200MHz)"
+                },
+                {
+                  "value": "OPIPSRAM_WRITE_LATENCY_8",
+                  "label": "8 cycles (225MHz/250MHz)"
+                }
+              ],
+              "templateInitial": "OPIPSRAM_WRITE_LATENCY_7"
+            },
+            "WriteMode": {
+              "label": "Write Mode",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "OPIPSRAM_WRITE_MEM_CMD_LINEAR",
+                  "label": "Linear"
+                }
+              ],
+              "templateInitial": "OPIPSRAM_WRITE_MEM_CMD_LINEAR"
+            },
+            "ReadMode": {
+              "label": "Read Mode",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "OPIPSRAM_READ_MEM_CMD_LINEAR",
+                  "label": "Linear"
+                }
+              ],
+              "templateInitial": "OPIPSRAM_READ_MEM_CMD_LINEAR"
+            },
+            "PasrMode": {
+              "label": "Partial Array Self-Refresh",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "OPIPSRAM_PASR_FULL_ARRAY",
+                  "label": "Full Array"
+                },
+                {
+                  "value": "OPIPSRAM_PASR_BOTTOM_1_2_ARRAY",
+                  "label": "Bottom 1/2"
+                },
+                {
+                  "value": "OPIPSRAM_PASR_BOTTOM_1_4_ARRAY",
+                  "label": "Bottom 1/4"
+                },
+                {
+                  "value": "OPIPSRAM_PASR_BOTTOM_1_8_ARRAY",
+                  "label": "Bottom 1/8"
+                },
+                {
+                  "value": "OPIPSRAM_PASR_NONE",
+                  "label": "None"
+                },
+                {
+                  "value": "OPIPSRAM_PASR_TOP_1_2_ARRAY",
+                  "label": "Top 1/2"
+                },
+                {
+                  "value": "OPIPSRAM_PASR_TOP_1_4_ARRAY",
+                  "label": "Top 1/4"
+                },
+                {
+                  "value": "OPIPSRAM_PASR_TOP_1_8_ARRAY",
+                  "label": "Top 1/8"
+                }
+              ],
+              "templateInitial": "OPIPSRAM_PASR_FULL_ARRAY"
+            },
+            "PrefetchEnable": {
+              "label": "Prefetch Enable",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "DISABLE",
+                  "label": "Disable"
+                },
+                {
+                  "value": "ENABLE",
+                  "label": "Enable"
+                }
+              ],
+              "templateInitial": "ENABLE"
+            },
+            "PrefetchCount": {
+              "label": "Prefetch Count (16-127)",
+              "type": "integer",
+              "min": 16,
+              "max": 127,
+              "templateInitial": 32
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    }
+  }
+}

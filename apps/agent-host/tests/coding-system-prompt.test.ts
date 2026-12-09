@@ -340,8 +340,8 @@ it('standard prompt keeps the common Coding contracts and omits MCU-only guidanc
 it('knowledge prompt routes production through the bundled Skill and omits MCU firmware guidance', () => {
   const prompt = buildKnowledgeCodingSystemPrompt('workspace-write', false)
   expect(prompt).toContain('produce-mcu-knowledge')
-  expect(prompt).toContain('load the bundled produce-mcu-knowledge Skill with read_skill')
-  expect(prompt).toMatch(/firmware project template authoring[^\n]*load the bundled produce-mcu-knowledge Skill with read_skill/u)
+  expect(prompt).toContain('load the produce-mcu-knowledge Skill with read_skill')
+  expect(prompt).toMatch(/firmware project template authoring[^\n]*load the produce-mcu-knowledge Skill with read_skill/u)
   expect(prompt).toContain('vendor.json')
   expect(prompt).toContain('parse request')
   expect(prompt).toContain('content fingerprint')

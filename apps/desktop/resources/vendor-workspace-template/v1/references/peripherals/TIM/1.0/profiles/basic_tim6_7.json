@@ -1,0 +1,143 @@
+{
+  "ipType": "TIM",
+  "profile": "1.0/basic_tim6_7",
+  "moduleOrder": [
+    "MODE",
+    "Parameter",
+    "GPIO",
+    "NVIC",
+    "DMA"
+  ],
+  "modules": {
+    "MODE": {
+      "label": "Mode",
+      "parameters": {
+        "Activated": {
+          "type": "boolean",
+          "label": "Activated",
+          "templateInitial": false
+        },
+        "OnePulseMode": {
+          "type": "boolean",
+          "label": "One Pulse Mode",
+          "templateInitial": false
+        }
+      }
+    },
+    "Parameter": {
+      "label": "Parameter",
+      "groups": {
+        "CounterSettings": {
+          "label": "Counter Settings",
+          "parameters": {
+            "Prescaler": {
+              "type": "integer",
+              "label": "Prescaler (PSC - 16 bits value)",
+              "templateInitial": 0,
+              "min": 0,
+              "max": 65535
+            },
+            "CounterMode": {
+              "type": "enum",
+              "label": "Counter Mode",
+              "templateInitial": "up",
+              "options": [
+                {
+                  "value": "up",
+                  "label": "Up"
+                }
+              ]
+            },
+            "CounterPeriod": {
+              "type": "integer",
+              "label": "Counter Period (AutoReload Register - 16 bits value)",
+              "templateInitial": 65535,
+              "min": 0,
+              "max": 65535
+            },
+            "AutoReloadPreload": {
+              "type": "enum",
+              "label": "Auto-reload preload",
+              "templateInitial": "disable",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "enable",
+                  "label": "Enable"
+                }
+              ]
+            }
+          }
+        },
+        "TriggerOutput": {
+          "label": "Trigger Output (TGRO) Parameters",
+          "parameters": {
+            "MasterSlaveMode": {
+              "type": "enum",
+              "label": "Master/Slave Mode (MSM bit)",
+              "templateInitial": "disable",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable (Trigger input effect not delayed)"
+                }
+              ]
+            },
+            "TriggerEventSelection": {
+              "type": "enum",
+              "label": "Trigger Event Selection",
+              "templateInitial": "reset",
+              "options": [
+                {
+                  "value": "reset",
+                  "label": "Reset (UG bit from TIMx_EGR)"
+                },
+                {
+                  "value": "enable",
+                  "label": "Enable (CNT_EN)"
+                },
+                {
+                  "value": "update",
+                  "label": "Update Event"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    "GPIO": {
+      "label": "GPIO",
+      "kind": "resource"
+    },
+    "NVIC": {
+      "label": "NVIC",
+      "kind": "resource"
+    },
+    "DMA": {
+      "label": "DMA",
+      "kind": "resource"
+    }
+  },
+  "hints": [
+    {
+      "scope": "TIM",
+      "text": "TIM1、TIM2/3、TIM6/7、TIM14/15/16/17 的能力按实例区分。参数表只覆盖部分模式条件。先核对实例和实际模式，再用参考手册及相应 SDK 例程核对通道、触发输入与互斥条件。",
+      "basis": [
+        "参考手册 TIM 类型和模式",
+        "SDK TIM 例程"
+      ]
+    },
+    {
+      "scope": "CounterSettings",
+      "text": "更新频率按 TIM_PCLK/(PSC+1)/(ARR+1) 计算，中心对齐模式再折半；TIM2 为 32 位计数器，TIM3 为 16 位计数器，TIM1 的 RCR 为 16 位，实际计数器和时钟以实例和 SDK 为准。",
+      "basis": [
+        "参考手册 TIM 计数器和时钟",
+        "SDK TIM_HandleTypeDef.Init"
+      ]
+    }
+  ]
+}

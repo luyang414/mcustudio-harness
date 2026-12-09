@@ -1,0 +1,139 @@
+{
+  "ipType": "COMP",
+  "profiles": {
+    "5.0": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {}
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "parameters": {
+            "PowerMode": {
+              "label": "Power Mode",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "high",
+                  "label": "High Speed"
+                },
+                {
+                  "value": "medium",
+                  "label": "Medium Speed"
+                }
+              ],
+              "templateInitial": "high"
+            },
+            "TriggerMode": {
+              "label": "Trigger Mode",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "none",
+                  "label": "None"
+                },
+                {
+                  "value": "it_rising",
+                  "label": "Rising Edge Interrupt"
+                },
+                {
+                  "value": "it_falling",
+                  "label": "Falling Edge Interrupt"
+                },
+                {
+                  "value": "it_rising_falling",
+                  "label": "Rising/Falling Edge Interrupt"
+                },
+                {
+                  "value": "event_rising",
+                  "label": "Rising Edge Event"
+                },
+                {
+                  "value": "event_falling",
+                  "label": "Falling Edge Event"
+                },
+                {
+                  "value": "event_rising_falling",
+                  "label": "Rising/Falling Edge Event"
+                }
+              ],
+              "templateInitial": "none"
+            },
+            "HysteresisLevel": {
+              "label": "Hysteresis Level",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "enable",
+                  "label": "Enable"
+                }
+              ],
+              "templateInitial": "disable"
+            },
+            "OutputPolarity": {
+              "label": "Output Polarity",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "noninverted",
+                  "label": "Not Inverted"
+                },
+                {
+                  "value": "inverted",
+                  "label": "Inverted"
+                }
+              ],
+              "templateInitial": "noninverted"
+            },
+            "DigitalFilter": {
+              "label": "Digital Filter",
+              "type": "integer",
+              "min": 0,
+              "max": 65535,
+              "templateInitial": 0
+            },
+            "TimAndExtiOutSel": {
+              "label": "Timer and EXTI Output Selection",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "enable",
+                  "label": "Enable"
+                }
+              ],
+              "templateInitial": "disable"
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    }
+  }
+}

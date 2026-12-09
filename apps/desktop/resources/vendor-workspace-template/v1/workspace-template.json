@@ -1,23 +1,73 @@
 {
   "format": "mcu-vendor-workspace-template/1",
-  "version": "0.1.4-prototype",
-  "sourceRevision": "0a7f66f0860ec54e4837ed64ec1faad965814077",
+  "version": "0.1.9-prototype",
+  "sourceRevision": "dc5c9515ad9e7ebd3b6703ab87f66d5b68bb7b5f",
   "toolsInterfaceVersion": 1,
   "files": [
+    {
+      "path": ".agents/skills/produce-mcu-clock/SKILL.md",
+      "bytes": 3233,
+      "sha256": "562d5ac046433d8b56346adc9cd14bbffbe61f50ef8384647cec3f6f576ba98b"
+    },
+    {
+      "path": ".agents/skills/produce-mcu-clock/references/clock-contract.md",
+      "bytes": 2870,
+      "sha256": "4d1ee40aa07ff408848f91b1153d7e404b9ea9e630ccd59578ca02ee8d4f879d"
+    },
+    {
+      "path": ".agents/skills/produce-mcu-knowledge/SKILL.md",
+      "bytes": 2105,
+      "sha256": "e7b79dffdecd62bad85a2ed4e4e106750f3e85971dafa083a3b91112be94aa01"
+    },
+    {
+      "path": ".agents/skills/produce-mcu-knowledge/references/project-template.md",
+      "bytes": 2013,
+      "sha256": "27f8e16f21f7ed3eb9f097e8da3776a70d21a23c4821ee607b0f6d41aa24c64c"
+    },
+    {
+      "path": ".agents/skills/produce-mcu-knowledge/references/series-foundation.md",
+      "bytes": 7698,
+      "sha256": "77f10be9d70666771f828be3db95adf063d381fc9dd18911dfcaad7d6d4981dc"
+    },
+    {
+      "path": ".agents/skills/produce-mcu-peripheral/SKILL.md",
+      "bytes": 3352,
+      "sha256": "5b38ad5a6c1d808aef82347c0cd2668b62d5744561eceb6defca3331ad669d49"
+    },
+    {
+      "path": ".agents/skills/produce-mcu-peripheral/references/parameter-format.md",
+      "bytes": 2133,
+      "sha256": "a149c3d2a507e521a55d01dc0a773526d6f36d4c96fce692fc57aa8a07159048"
+    },
+    {
+      "path": ".agents/skills/produce-mcu-peripheral/references/release-workflow.md",
+      "bytes": 5294,
+      "sha256": "f078be7aca531ebbf8957585bf2206201931d8ab208c8081284c11bb153c2e23"
+    },
     {
       "path": ".gitignore",
       "bytes": 71,
       "sha256": "864768c0ad2574ce04f7736c2080860047f4e2820bd35b20d37655be9135307d"
     },
     {
+      "path": "AGENTS.md",
+      "bytes": 952,
+      "sha256": "f392fdca6c255157c89576619da593533f575be059c297aff4f460e1f938eeec"
+    },
+    {
+      "path": "CLAUDE.md",
+      "bytes": 133,
+      "sha256": "f53638afa724e2c19b8d0a56d0edef5b0c04c5efa8602feeafde8a27da1e106b"
+    },
+    {
       "path": "README.md",
-      "bytes": 1815,
-      "sha256": "293147cfa50fe12b9b1e2e5188a583459fbddaecadc0ee9aec648f6e7fe4a5f8"
+      "bytes": 2080,
+      "sha256": "1d421f213f8d95eb48f9e4a52f31c7f82791bce08cb9eb34d67a788c61392bfe"
     },
     {
       "path": "docs/vendor-production.md",
-      "bytes": 2780,
-      "sha256": "b4855474a840d9bf9f5110bc8319c1015bb2eb56331a054abe4b559f34ae54ce"
+      "bytes": 2065,
+      "sha256": "0e4fa5d44d8b51c2e88948e41f6331054a81dca3e558805d736b32e4beceb804"
     },
     {
       "path": "examples/minimal-series/expected-pin.json",
@@ -26,288 +76,28 @@
     },
     {
       "path": "examples/minimal-series/reference/NOTICE.md",
-      "bytes": 302,
-      "sha256": "37557a52cb3780813b3c2f6609a5e01479e3fed9825c23d67d5db13ae43a4d8a"
+      "bytes": 342,
+      "sha256": "fc3ad9ab2312782eac8866a21941c056ed962f98b3dff6454d5e4dbb0ad8cf6d"
     },
     {
-      "path": "examples/minimal-series/reference/tools/project/import-core.mjs",
-      "bytes": 16031,
-      "sha256": "d3d2090b16f8506632e716498423d52267fbfab8366867483f4cd8f223210b7c"
+      "path": "examples/minimal-series/reference/vendors/example/project-generate/engine/cli.mjs",
+      "bytes": 2348,
+      "sha256": "7027fcda194c4a4e44f47194de76dee45fe2c2c689d2067594eb5c72c37f74da"
     },
     {
-      "path": "examples/minimal-series/reference/vendors/puya/project-generate/LICENSE-BSD-3-Clause.txt",
-      "bytes": 1568,
-      "sha256": "bbe0f265541e23bc95bd2c39946574856e7dd535619b38769b7e77e7ceb51c2e"
+      "path": "examples/minimal-series/series/coverage-baseline.json",
+      "bytes": 6030,
+      "sha256": "8f5eb1c873f59a2e72a643efe6965217bcf5b3707599c91835dd96fd4e05641e"
     },
     {
-      "path": "examples/minimal-series/reference/vendors/puya/project-generate/SKILL.md",
-      "bytes": 1211,
-      "sha256": "12b8b63e73fced4a3fc9635a56e5ef099330e5de1731cab41ee9c8c858111da4"
-    },
-    {
-      "path": "examples/minimal-series/reference/vendors/puya/project-generate/build.mjs",
-      "bytes": 3472,
-      "sha256": "bb4be92166121eacfe90a07f77234e093e078f4bc22885de33c09ed543397cb0"
-    },
-    {
-      "path": "examples/minimal-series/reference/vendors/puya/project-generate/contract/ide-defaults.mjs",
-      "bytes": 3679,
-      "sha256": "3edfb5cbecb532048a36f95422dfb044e1e90e69e811c41c97af8a48ae06af4d"
-    },
-    {
-      "path": "examples/minimal-series/reference/vendors/puya/project-generate/contract/model.mjs",
-      "bytes": 27038,
-      "sha256": "74d71383a07f36af2ef8b57cff559faaab8e9a65012c55ad54d4694eb3ba13e5"
-    },
-    {
-      "path": "examples/minimal-series/reference/vendors/puya/project-generate/contract/profile.schema.json",
-      "bytes": 12090,
-      "sha256": "3d9946f6d17dfdaa0047a36dfb1ba306641804d6dc496c05215d49dd48b2dff7"
-    },
-    {
-      "path": "examples/minimal-series/reference/vendors/puya/project-generate/core/common/gpio.c",
-      "bytes": 2045,
-      "sha256": "c1c485be6aec414afd938c92464d882b9e1c552181fcd31a32c54b9a86e8415c"
-    },
-    {
-      "path": "examples/minimal-series/reference/vendors/puya/project-generate/core/common/gpio.h",
-      "bytes": 1579,
-      "sha256": "f1c69b8dd771d1c44b59925021654259e9dc8938a47d5a85c2e79ea6f3550010"
-    },
-    {
-      "path": "examples/minimal-series/reference/vendors/puya/project-generate/core/common/main.c",
-      "bytes": 3119,
-      "sha256": "1bbb94a49f4fbeb7f6a1b733f5b013b708278f2a0fc25dc21d739f85c67ff7b0"
-    },
-    {
-      "path": "examples/minimal-series/reference/vendors/puya/project-generate/core/common/main.h",
-      "bytes": 2073,
-      "sha256": "089854e95bc3466614f6a541e483499fd11de75a905ca665b5af183e34453c5a"
-    },
-    {
-      "path": "examples/minimal-series/reference/vendors/puya/project-generate/core/common/rcc.h",
-      "bytes": 1573,
-      "sha256": "3cc0d196ddd415b4eadfb5a7d99cd0f7ff3abc412df6702babce4d27f8e47e3a"
-    },
-    {
-      "path": "examples/minimal-series/reference/vendors/puya/project-generate/core/variants/f072e/hal-conf.h",
-      "bytes": 6482,
-      "sha256": "3061418f9df978fb104bce0799996e21793550e19bc14800186fa8da25d4c5b7"
-    },
-    {
-      "path": "examples/minimal-series/reference/vendors/puya/project-generate/core/variants/f072e/hal-msp.c",
-      "bytes": 2229,
-      "sha256": "d8a639f0f4baf7fc5c612e5b0077f8eebfaea4284c7b6675474a6ab15f0e2b03"
-    },
-    {
-      "path": "examples/minimal-series/reference/vendors/puya/project-generate/core/variants/f072e/init-hal.c",
-      "bytes": 97,
-      "sha256": "b7bb2f5de4e72fe3fc089edee0db156b37f92a2325629f090c4facfd68a22ac5"
-    },
-    {
-      "path": "examples/minimal-series/reference/vendors/puya/project-generate/core/variants/f072e/init-ll.c",
-      "bytes": 221,
-      "sha256": "d33f233cc86e1e0ee236646ab286f0ce15139a0370fde78faccced72bf8297b5"
-    },
-    {
-      "path": "examples/minimal-series/reference/vendors/puya/project-generate/core/variants/f072e/it-hal.c",
-      "bytes": 3086,
-      "sha256": "d2a984e8d9c6c737e4dc5139ce5b2e9504dca74d4b7446dd53581eb0f5d2ceed"
-    },
-    {
-      "path": "examples/minimal-series/reference/vendors/puya/project-generate/core/variants/f072e/it-ll.c",
-      "bytes": 3068,
-      "sha256": "6a10eee4d48669eb74f836841c1bc7eae9af7fe434b9bda773c5ac14efa8cbcd"
-    },
-    {
-      "path": "examples/minimal-series/reference/vendors/puya/project-generate/core/variants/f072e/it.h",
-      "bytes": 2042,
-      "sha256": "be23c06dac487371c677f439c2b10859f6cdc486e11d7ba8146b269b0f94a2cb"
-    },
-    {
-      "path": "examples/minimal-series/reference/vendors/puya/project-generate/core/variants/f072e/rcc-hal.c",
-      "bytes": 2839,
-      "sha256": "2c66165ada7f332e6eed24e93cca1dfdcbd3b0b52b520852621ab1ebbe88e897"
-    },
-    {
-      "path": "examples/minimal-series/reference/vendors/puya/project-generate/core/variants/f072e/rcc-ll.c",
-      "bytes": 2674,
-      "sha256": "cabedfad775182a32a640cd6a91ac8e20a308f7d62527d08e726b50eb4d22162"
-    },
-    {
-      "path": "examples/minimal-series/reference/vendors/puya/project-generate/core/variants/f420/init-ll.c",
-      "bytes": 316,
-      "sha256": "f352a4c079f2f7402aa34b68e6549127b242741342e02fbd1f69663fc500617f"
-    },
-    {
-      "path": "examples/minimal-series/reference/vendors/puya/project-generate/core/variants/f420/it-ll.c",
-      "bytes": 4131,
-      "sha256": "66cf7302f31aae45f626e9eb80b65666b69e3e78369d7ba8697156d19c372095"
-    },
-    {
-      "path": "examples/minimal-series/reference/vendors/puya/project-generate/core/variants/f420/it.h",
-      "bytes": 2161,
-      "sha256": "f055649b7427f43d10b65ad87f5adcda396a2563b018867a45785b948229d3bd"
-    },
-    {
-      "path": "examples/minimal-series/reference/vendors/puya/project-generate/core/variants/f420/pwr-ll.c",
-      "bytes": 2341,
-      "sha256": "ea39b88e689a8921855c82dcabd2c2b61a4669c5864ee0fc6b904e15f644f8ea"
-    },
-    {
-      "path": "examples/minimal-series/reference/vendors/puya/project-generate/core/variants/f420/pwr.h",
-      "bytes": 1573,
-      "sha256": "874a83da56ef5cc306e2711d15205eb0ca07e2e034554532edace1b0c4c3cb16"
-    },
-    {
-      "path": "examples/minimal-series/reference/vendors/puya/project-generate/core/variants/f420/rcc-ll.c",
-      "bytes": 2734,
-      "sha256": "ec59824e4849508d181a747dfaecca4de305d5fb9bf993bad54482eb6ea00a89"
-    },
-    {
-      "path": "examples/minimal-series/reference/vendors/puya/project-generate/engine/cli.mjs",
-      "bytes": 3240,
-      "sha256": "5f8e8ac8262746b75903114574fa3f722b1073967c24eea509912246294c03de"
-    },
-    {
-      "path": "examples/minimal-series/reference/vendors/puya/project-generate/engine/context.mjs",
-      "bytes": 2162,
-      "sha256": "a37ce5fa915ce6e660f92f84555e6484ff4e33d9fba300dcff6f22d32cba1cb4"
-    },
-    {
-      "path": "examples/minimal-series/reference/vendors/puya/project-generate/engine/contract.mjs",
-      "bytes": 5285,
-      "sha256": "b0c2f5263af23570af7cc5e0386d372be8d64e9b12569e2fa3e0a58ffc3398b7"
-    },
-    {
-      "path": "examples/minimal-series/reference/vendors/puya/project-generate/engine/create.mjs",
-      "bytes": 5400,
-      "sha256": "f11ee3b05eabd4e2ee35c89440bf2ac4863cd643c511fdb7c3e0be350a5980b8"
-    },
-    {
-      "path": "examples/minimal-series/reference/vendors/puya/project-generate/engine/errors.mjs",
-      "bytes": 484,
-      "sha256": "9e6bed5601256874b7c6658c22670860323afd0068116bb039b99680d8e3067f"
-    },
-    {
-      "path": "examples/minimal-series/reference/vendors/puya/project-generate/engine/ide/cmake.mjs",
-      "bytes": 2207,
-      "sha256": "9483e55148afc9b477d3bce481e724a14b960e8305a1bd42afc752f7216cf858"
-    },
-    {
-      "path": "examples/minimal-series/reference/vendors/puya/project-generate/engine/ide/eide.mjs",
-      "bytes": 1654,
-      "sha256": "41b9ad1895ed74bc1b9941db8f6036053eb226398717f75ec1f1754299d771b1"
-    },
-    {
-      "path": "examples/minimal-series/reference/vendors/puya/project-generate/engine/ide/iar.mjs",
-      "bytes": 2184,
-      "sha256": "12fbf12a2610bbe9e3e36331df572a727902a496e97954dd41a001817700c8d6"
-    },
-    {
-      "path": "examples/minimal-series/reference/vendors/puya/project-generate/engine/ide/index.mjs",
-      "bytes": 782,
-      "sha256": "dbf256ebfd5a1e74057a6684b01cbb05249e5d230a4ea49e06e67b70540e7cbe"
-    },
-    {
-      "path": "examples/minimal-series/reference/vendors/puya/project-generate/engine/ide/makefile.mjs",
-      "bytes": 2550,
-      "sha256": "9e9146a2c8692e94aad6988c76a126797fd79a20b347f6a786155d05fc91c209"
-    },
-    {
-      "path": "examples/minimal-series/reference/vendors/puya/project-generate/engine/ide/mdk.mjs",
-      "bytes": 4005,
-      "sha256": "149fba0bbd70934c23d2a4d7de2d1e13efa4187ddf23130524e97890ff201589"
-    },
-    {
-      "path": "examples/minimal-series/reference/vendors/puya/project-generate/engine/import.mjs",
-      "bytes": 1658,
-      "sha256": "82ab02854974701c614e229d496fb8db81f49481876a7f8f199b070a18db7b4c"
-    },
-    {
-      "path": "examples/minimal-series/reference/vendors/puya/project-generate/engine/plan.mjs",
-      "bytes": 7494,
-      "sha256": "9a935f7654c4404cc871a2b646d6c2d353c8b855077073392b7c31da3053bd36"
-    },
-    {
-      "path": "examples/minimal-series/reference/vendors/puya/project-generate/engine/profile.mjs",
-      "bytes": 2308,
-      "sha256": "5e98f3950598a7cdeb1c382c8f293b2dd99d138f562aa721593376e0d95023e8"
-    },
-    {
-      "path": "examples/minimal-series/reference/vendors/puya/project-generate/engine/scan.mjs",
-      "bytes": 2715,
-      "sha256": "9b4650555fc373134f988048f2be5e81722a0373f41caccabaf4e985ab16179b"
-    },
-    {
-      "path": "examples/minimal-series/reference/vendors/puya/project-generate/engine/sdk.mjs",
-      "bytes": 3684,
-      "sha256": "99fde46b9a66d94ee7769a86c197cea0e2667d31c20fba529de053f6eaedbbc4"
-    },
-    {
-      "path": "examples/minimal-series/reference/vendors/puya/project-generate/engine/util/hash.mjs",
-      "bytes": 1229,
-      "sha256": "75e0a3079552119124b5c1bc086feafe11de41e53714dd229f2601a9975f33c4"
-    },
-    {
-      "path": "examples/minimal-series/reference/vendors/puya/project-generate/engine/util/json.mjs",
-      "bytes": 559,
-      "sha256": "1bae174042a91bac94346e81e596d35f0be70c0c0efffad3c4e6f66d7671b54f"
-    },
-    {
-      "path": "examples/minimal-series/reference/vendors/puya/project-generate/engine/util/memory-sizes.mjs",
-      "bytes": 1311,
-      "sha256": "fbabb3b50b4d94c02fcf5a5781c5d216f487f85efc9b2cc692536b6eda04095f"
-    },
-    {
-      "path": "examples/minimal-series/reference/vendors/puya/project-generate/engine/util/paths.mjs",
-      "bytes": 2068,
-      "sha256": "5336827a5158b5bc5bb40bb3507fe86bfc6cb1a49a51e5968854b2a345b9b933"
-    },
-    {
-      "path": "examples/minimal-series/reference/vendors/puya/project-generate/engine/verify.mjs",
-      "bytes": 3872,
-      "sha256": "f1e97f8a1f144cb748662456d81f40be47ed2e865a939b190e02c66f0cfc55e3"
-    },
-    {
-      "path": "examples/minimal-series/reference/vendors/puya/project-generate/ide/mdk/project.uvoptx",
-      "bytes": 1165,
-      "sha256": "423c9a6be356e28476e1a5f8557380696a38de147978cc11c3c9facdc6deb608"
-    },
-    {
-      "path": "examples/minimal-series/reference/vendors/puya/project-generate/ide/mdk/project.uvprojx",
-      "bytes": 18452,
-      "sha256": "4592d581ca7d9cfaba4187543b231959ff36727e4c962095d070d5a89d03f70b"
-    },
-    {
-      "path": "examples/minimal-series/reference/vendors/puya/project-generate/ide/project.gitignore",
-      "bytes": 259,
-      "sha256": "01c5cede5320435ebee25cdd242ff935660768dbc9fe6bb91669aa5b6b7f463d"
-    },
-    {
-      "path": "examples/minimal-series/reference/vendors/puya/project-generate/ide/project/.claude/hooks/check-peripheral.cjs",
-      "bytes": 4899,
-      "sha256": "5981c4cda04084bd29fd32693f38762cf2912d5d249abbc69b819a7aac609a91"
-    },
-    {
-      "path": "examples/minimal-series/reference/vendors/puya/project-generate/ide/project/.claude/settings.json",
-      "bytes": 347,
-      "sha256": "f8dbc6b19aad3af38f34d1ba7d613a66e5d6e25bbb334f1d36fb65fba66d1dee"
-    },
-    {
-      "path": "examples/minimal-series/reference/vendors/puya/project-generate/ide/project/AGENTS.md",
-      "bytes": 2351,
-      "sha256": "c7bf639087927e6f14dfbc26c49413aa9a11dc29fc48a8a26fbbc456c27e1734"
-    },
-    {
-      "path": "examples/minimal-series/reference/vendors/puya/project-generate/ide/project/CLAUDE.md",
-      "bytes": 11,
-      "sha256": "336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49"
+      "path": "examples/minimal-series/series/coverage-plan.json",
+      "bytes": 6122,
+      "sha256": "7fca6ec213da3cbb39966b13af323cb38576ed031132bf6f4453a279dd3f67d1"
     },
     {
       "path": "examples/minimal-series/series/module.json",
-      "bytes": 935,
-      "sha256": "5f1f154a9f368fab9c608a72bb593f042f26164dcdad25a2cb29cffd5919fea9"
+      "bytes": 1475,
+      "sha256": "b96fc59f8c4e2adcb487d5732215ee97bdb77cd37ceeb5bfcee73d6ecc88f386"
     },
     {
       "path": "examples/minimal-series/series/project-profile.json",
@@ -316,8 +106,18 @@
     },
     {
       "path": "examples/minimal-series/series/scripts/build-candidate.mjs",
-      "bytes": 5358,
-      "sha256": "7efeea42f4e82ca15bd7c16aa537bacee67bc349cdd629f3a0272f5f2a2f4e46"
+      "bytes": 5666,
+      "sha256": "8cb93e368461b02c6daacaaf7f8c935e0945463116e31d1a559b59aa28b0e3ac"
+    },
+    {
+      "path": "examples/minimal-series/series/scripts/build-foundation.mjs",
+      "bytes": 3830,
+      "sha256": "1dcb1ead0c32985409c28e18871f74758c7b3c0d6d324f86958013755bb72b86"
+    },
+    {
+      "path": "examples/minimal-series/series/scripts/parse-foundation.mjs",
+      "bytes": 2345,
+      "sha256": "032d53fa9ad80733d01b07e8680a3990ab5b6310acd83f00b43ed804e2b1d369"
     },
     {
       "path": "examples/minimal-series/series/scripts/parse-table.mjs",
@@ -326,8 +126,8 @@
     },
     {
       "path": "examples/minimal-series/series/sources.json",
-      "bytes": 709,
-      "sha256": "71f43a674070169942f87185e801ae5e42225480c05cff88a4becc0e3774bb0b"
+      "bytes": 915,
+      "sha256": "a51a2e533ccad69beb4efbf356e0f5f2d94a2e5a2c73497cd58820cae10aa951"
     },
     {
       "path": "examples/minimal-series/series/tasks/usart-tx.json",
@@ -343,6 +143,11 @@
       "path": "examples/minimal-series/sources/datasheet.tsv",
       "bytes": 36,
       "sha256": "aa3a518316a7899438510b71b79c2c9c1a1d21d3210244b898f0e344d61da50c"
+    },
+    {
+      "path": "examples/minimal-series/sources/foundation.json",
+      "bytes": 3786,
+      "sha256": "e31c3bc2dda0c5464b4cd7b77de6115c45a77f8781e41044d9b5d6b5c4b9c26a"
     },
     {
       "path": "examples/minimal-series/sources/sdk/ExampleSDK-1.0.0/Drivers/example_hal.c",
@@ -371,8 +176,8 @@
     },
     {
       "path": "examples/minimal-series/verify.mjs",
-      "bytes": 5805,
-      "sha256": "94a1a773bece451bdac3c230fee1d3e27e64aad94b3439a0bdfcbee151e48daf"
+      "bytes": 9207,
+      "sha256": "6b1c2299b267d3ec54328fd91bedda385d213ec61b18ca3982617475d93999fe"
     },
     {
       "path": "package.json",
@@ -380,9 +185,1154 @@
       "sha256": "1db0758424e12850a8c6fbe90f1c289292a37e63d2dc924b62a3ecb2200e9399"
     },
     {
+      "path": "references/peripherals/ADC/1.0/README.md",
+      "bytes": 356,
+      "sha256": "3ab93bb01ae73285c74298491c97a2167ae0f09e32640ead8d0e19d99978a65e"
+    },
+    {
+      "path": "references/peripherals/ADC/1.0/parameters.json",
+      "bytes": 12476,
+      "sha256": "b11916174c8c21ad4eb53bc50da000d021f7382f4c33508ea17ae0aac471116e"
+    },
+    {
+      "path": "references/peripherals/ADC/10.0/README.md",
+      "bytes": 1375,
+      "sha256": "94d1a593441c455b84c8dc5bc38c55aa851645b9c063873a280be2ab36963b66"
+    },
+    {
+      "path": "references/peripherals/ADC/10.0/parameters.json",
+      "bytes": 6591,
+      "sha256": "2c4a2ed6a1eca36a69d9fc10feae4807bd77526113228372c002da2b316ecd81"
+    },
+    {
+      "path": "references/peripherals/ADC/10.0/review.json",
+      "bytes": 13768,
+      "sha256": "e2ace1fbe3ca491be0f137272892bd31d7dd8715437560a71d0e16dd1b364358"
+    },
+    {
+      "path": "references/peripherals/ADC/8.1/README.md",
+      "bytes": 2166,
+      "sha256": "86fbf9bcf3e8aaff3076b4808e6024360c88de11c9c65112a5c84a736eeefc5a"
+    },
+    {
+      "path": "references/peripherals/ADC/8.1/parameters.json",
+      "bytes": 12166,
+      "sha256": "c1be0bb83e96dc1442019f27017817cbb38d41901efad0f678fb4c353b9b92cd"
+    },
+    {
+      "path": "references/peripherals/ADC/8.1/review.json",
+      "bytes": 66970,
+      "sha256": "d4fed2c02adf975da0b37228ba52d403d6b41bbed005207f8038983a7b680163"
+    },
+    {
+      "path": "references/peripherals/BKP/1.0/README.md",
+      "bytes": 333,
+      "sha256": "9ef988ea874e196fd0d1fe88abdfbd5f436d1797251d1c18407eafd963c9c651"
+    },
+    {
+      "path": "references/peripherals/BKP/1.0/parameters.json",
+      "bytes": 1825,
+      "sha256": "c6bb7da1611253d8ca892a449aa48b63dbbad5c7172934ad1d92d40c2a8c2c8a"
+    },
+    {
+      "path": "references/peripherals/BKP/1.0/review.json",
+      "bytes": 514,
+      "sha256": "9116fccad8dbfb110ab962c78eb056f89a7e135a245dd5a1f93c9ae885d5bcf5"
+    },
+    {
+      "path": "references/peripherals/CAN/1.0/README.md",
+      "bytes": 311,
+      "sha256": "8ba3fb6ad057ef8e7b42520032f49e8a25f76f6ae6a7ea890167d5491e117cf3"
+    },
+    {
+      "path": "references/peripherals/CAN/1.0/parameters.json",
+      "bytes": 27112,
+      "sha256": "741a6ed78a4d64c2ef53ea7a8f50959fe5f88baa2b9730c8b5818b33d64d699f"
+    },
+    {
+      "path": "references/peripherals/CANFD/1.0/README.md",
+      "bytes": 421,
+      "sha256": "69b23cbe3344377e78451558df26ecdb407c34234dc8c1b03f05b1da3183cea3"
+    },
+    {
+      "path": "references/peripherals/CANFD/1.0/parameters.json",
+      "bytes": 30697,
+      "sha256": "1d37fe17064628b39b51047a4209bc344a6a4f1a50475014cadd924bca41dd72"
+    },
+    {
+      "path": "references/peripherals/CANFD/1.0/review.json",
+      "bytes": 5390,
+      "sha256": "04320ea3218b8b3b70aa0db61012104aa6683d557c4d155241011edd30ad9000"
+    },
+    {
+      "path": "references/peripherals/COMP/1.0/README.md",
+      "bytes": 313,
+      "sha256": "20a18dbf3d54d9d21941b0976aaa56513c68a82b7d650027b091da6a280d87ef"
+    },
+    {
+      "path": "references/peripherals/COMP/1.0/parameters.json",
+      "bytes": 37684,
+      "sha256": "f7271f67e71edd858b2a916a1d12ca010bb02b0cb85d9dd2c0e10b0f86e9e8f7"
+    },
+    {
+      "path": "references/peripherals/COMP/5.0/README.md",
+      "bytes": 520,
+      "sha256": "55871e71de24e590bf2b7d0b68087d110e7e83fad8a7517a703cf82a7dce3148"
+    },
+    {
+      "path": "references/peripherals/COMP/5.0/parameters.json",
+      "bytes": 3691,
+      "sha256": "e5392108cb684ecd7e2adeced468887df63a1be4ee1dd2b37148832f59520e3d"
+    },
+    {
+      "path": "references/peripherals/COMP/5.0/review.json",
+      "bytes": 3683,
+      "sha256": "03c694e8fa3897c03266f509757d5df2631694da2548d60d7aafe4a55c289f40"
+    },
+    {
+      "path": "references/peripherals/COMP/6.0/README.md",
+      "bytes": 506,
+      "sha256": "e15a2105e7dee13296af5f298bf980bb96c08f8b0023f48c912ffefbed0c5761"
+    },
+    {
+      "path": "references/peripherals/COMP/6.0/parameters.json",
+      "bytes": 4694,
+      "sha256": "7e2cd766b92493a214724084667fdac8e2946a80de2a197d85bfdd293547933e"
+    },
+    {
+      "path": "references/peripherals/COMP/6.0/review.json",
+      "bytes": 1085,
+      "sha256": "ba495485ae4de62d5ff025b708ee02a5c113f8cf873c4f8fbb54985c32edfd7d"
+    },
+    {
+      "path": "references/peripherals/CORDIC/1.0/README.md",
+      "bytes": 380,
+      "sha256": "3cfc6ff4c679fe857b355670c8817c9bc9cd560d7fcbd84e229e20000e08448d"
+    },
+    {
+      "path": "references/peripherals/CORDIC/1.0/parameters.json",
+      "bytes": 4087,
+      "sha256": "847baa01a93de327baf228ed18a4300978fb0e9813794d84215097f34eaabc19"
+    },
+    {
+      "path": "references/peripherals/CORDIC/2.0/README.md",
+      "bytes": 672,
+      "sha256": "40931f48f775602e92b1e6463229207858f6e0bc2ef5124fce4256d2306af13e"
+    },
+    {
+      "path": "references/peripherals/CORDIC/2.0/parameters.json",
+      "bytes": 5851,
+      "sha256": "419726ba992253510018dd92727d39bcb6c05feb03e4b5ed16e196e81f7634d5"
+    },
+    {
+      "path": "references/peripherals/CRC/1.0/README.md",
+      "bytes": 310,
+      "sha256": "d5b1d12448751aaf3fac170fc6b8980c4155314ed44c5cd10db08813f4f5391e"
+    },
+    {
+      "path": "references/peripherals/CRC/1.0/parameters.json",
+      "bytes": 678,
+      "sha256": "008a275fbb2b7d4b21d4aa7c5c8a32847bf4362f807c22d9c8d34d9453e5ee57"
+    },
+    {
+      "path": "references/peripherals/CRC/2.0/README.md",
+      "bytes": 676,
+      "sha256": "9e00f03fa3e650471db3a6a225ba5561697faca0d50f39a033541a62bbdf09ef"
+    },
+    {
+      "path": "references/peripherals/CRC/2.0/parameters.json",
+      "bytes": 3282,
+      "sha256": "bd55f2c337748f61ea91d9c3020bf197570988013466fa87008b116fc3bf1422"
+    },
+    {
+      "path": "references/peripherals/CRC/2.0/review.json",
+      "bytes": 1200,
+      "sha256": "8b966ba0ac008356692600b167ba095e5a67e347c5b07d9b409bf29965a22a85"
+    },
+    {
+      "path": "references/peripherals/CTC/1.0/README.md",
+      "bytes": 310,
+      "sha256": "064d80b276658177adce9687dda04978be3bd84ed2b4c551d8bd55860a75e6a8"
+    },
+    {
+      "path": "references/peripherals/CTC/1.0/parameters.json",
+      "bytes": 3290,
+      "sha256": "96309eaa45e3646c77c7b7f424f997b248b6124199141b458b7aacb2d7140ccb"
+    },
+    {
+      "path": "references/peripherals/DAC/1.0/README.md",
+      "bytes": 311,
+      "sha256": "e70dbb603704d1612db2f9f9549f01eda6b27180766ae087f2e5a369b375fed8"
+    },
+    {
+      "path": "references/peripherals/DAC/1.0/parameters.json",
+      "bytes": 16440,
+      "sha256": "9d3e14aa52eb8699e5a9d2260f736b285e7f7fbcef93c76210f18562f60ed4d7"
+    },
+    {
+      "path": "references/peripherals/DAC/2.0/README.md",
+      "bytes": 1019,
+      "sha256": "048e473cc14e9f0f26194cf26dbe37b8fca5a9654b1b5fe893fe00a8825409a3"
+    },
+    {
+      "path": "references/peripherals/DAC/2.0/parameters.json",
+      "bytes": 9940,
+      "sha256": "27c613f67b13e558ed6542f699ce3d365a74b18970ff7969cac7f04f04b97370"
+    },
+    {
+      "path": "references/peripherals/DAC/5.0/README.md",
+      "bytes": 1400,
+      "sha256": "ca4b066b82e90a5627aa0099e4e5a042abcf4eddd09de6a9a084e823023db06e"
+    },
+    {
+      "path": "references/peripherals/DAC/5.0/parameters.json",
+      "bytes": 14394,
+      "sha256": "684558a7b2626b9f04527cd764028bb2f7a3edc33a782cf5a3d2bfb4fcee105c"
+    },
+    {
+      "path": "references/peripherals/DAC/5.0/review.json",
+      "bytes": 10270,
+      "sha256": "b21ea996fabb7a57e82ebc164a452bd996dc223ac94ae844ad304a8d39a8859c"
+    },
+    {
+      "path": "references/peripherals/DAI/1.0/README.md",
+      "bytes": 334,
+      "sha256": "753b91faf55af5abd7d36a65725534bde4f9fa3905da8d9de2415c40752d80d3"
+    },
+    {
+      "path": "references/peripherals/DAI/1.0/parameters.json",
+      "bytes": 26955,
+      "sha256": "3cbbb1c795b999922494107a2e7aa1a52cb4dd5317a0569508c481d8554f6641"
+    },
+    {
+      "path": "references/peripherals/DAI/1.0/review.json",
+      "bytes": 1200,
+      "sha256": "9accf94ed3916348be84d7a1e7e23d84f4292b6fd38bedb1888de5b3882f3b80"
+    },
+    {
+      "path": "references/peripherals/DAO/1.0/README.md",
+      "bytes": 416,
+      "sha256": "3cf394cfe37f7956c95b7a75babcfa077099e93b9a47d7e64168a52620404ec9"
+    },
+    {
+      "path": "references/peripherals/DAO/1.0/parameters.json",
+      "bytes": 10020,
+      "sha256": "06cc335e0fe80c6c8585077cd634f1874ac62dcded90d98c78e28b193105beec"
+    },
+    {
+      "path": "references/peripherals/DAO/1.0/review.json",
+      "bytes": 2476,
+      "sha256": "dbd9f137472d5801d7714bcf88b0ebd28b9b75d2bc09688c5a462498c82f553a"
+    },
+    {
+      "path": "references/peripherals/DC/1.0/README.md",
+      "bytes": 415,
+      "sha256": "0f7782de72319deb68fb4b07aa50ac7d94d6af56806cb3ae6d4b6f9e30cbe36e"
+    },
+    {
+      "path": "references/peripherals/DC/1.0/parameters.json",
+      "bytes": 9637,
+      "sha256": "bda6378aec3a6756bfd77992bcb9730b71ad4777d5621394ef6574610132a0b7"
+    },
+    {
+      "path": "references/peripherals/DC/1.0/review.json",
+      "bytes": 8182,
+      "sha256": "46f501dc83c3ed5f517f4d877beca5269341a321911eaf4feabf6ad88325e852"
+    },
+    {
+      "path": "references/peripherals/DCMI/1.0/README.md",
+      "bytes": 336,
+      "sha256": "ef633e0392f6916ee742ba89e1acfb1cff05fe1ec6279f0f901fc61c7e68e0af"
+    },
+    {
+      "path": "references/peripherals/DCMI/1.0/parameters.json",
+      "bytes": 13704,
+      "sha256": "aaa25619c67c52e7800699a8a3601743492f6d67ddec2e2561b8d0617ce2ef61"
+    },
+    {
+      "path": "references/peripherals/DCMI/1.0/review.json",
+      "bytes": 2544,
+      "sha256": "0a8656e86b11bdf84575ef6e1196dad2a9342370c3b33013ac85d9c843efdf40"
+    },
+    {
+      "path": "references/peripherals/DIV/1.0/README.md",
+      "bytes": 310,
+      "sha256": "f430910893c6e44ad9bed34a5682935d4389e32607f7a853262025ea014de54a"
+    },
+    {
+      "path": "references/peripherals/DIV/1.0/parameters.json",
+      "bytes": 678,
+      "sha256": "8a9a0a591c632081298424ada0e057ea457eac2e79921a686dd8f8ca240d2986"
+    },
+    {
+      "path": "references/peripherals/DSI/1.0/README.md",
+      "bytes": 333,
+      "sha256": "ebcf909b85cb51c7395dddde907067cf8aa28ce1c502650d3fcc66e615f012ce"
+    },
+    {
+      "path": "references/peripherals/DSI/1.0/parameters.json",
+      "bytes": 1367,
+      "sha256": "7a9219e47c1a8c78cdf948e23c9f232f81fc99229b1593a4de8b8f4c33923e99"
+    },
+    {
+      "path": "references/peripherals/EPWM/1.0/README.md",
+      "bytes": 336,
+      "sha256": "23d3d0c610a82712073573eff4d2bcc73890be4811125c9bef2e849947f878c3"
+    },
+    {
+      "path": "references/peripherals/EPWM/1.0/parameters.json",
+      "bytes": 69594,
+      "sha256": "0bdf072ceb99ada2d47316674307d16cdd780c69a1c31db36b257722bc80e1b4"
+    },
+    {
+      "path": "references/peripherals/EPWM/1.0/review.json",
+      "bytes": 9142,
+      "sha256": "4e6bff6838aae66f0b4d5f376f95ed5e049e9da2aabbe6ad54ff3dec374b73b3"
+    },
+    {
+      "path": "references/peripherals/EPWM/2.0/README.md",
+      "bytes": 1785,
+      "sha256": "7ef4c195e3d27ed9220a5e67474f08c507aa60fe6c3e743ddf2994efb12b4581"
+    },
+    {
+      "path": "references/peripherals/EPWM/2.0/parameters.json",
+      "bytes": 59363,
+      "sha256": "d2681edb9cf5437b86bf47c8a7ce02e8082855f2d93caa28b8b1b25f5682e4ea"
+    },
+    {
+      "path": "references/peripherals/EPWM/2.0/review.json",
+      "bytes": 40797,
+      "sha256": "d337408bb85fca9d493d82637b336a154f4ad48af19850986856518507b86c1c"
+    },
+    {
+      "path": "references/peripherals/EPWM/3.0/README.md",
+      "bytes": 1224,
+      "sha256": "a6ddb1fba2b592965cf8338b7138c9722b1b019c87a0e5bacf6b7104334be333"
+    },
+    {
+      "path": "references/peripherals/EPWM/3.0/parameters.json",
+      "bytes": 7434,
+      "sha256": "afc77688ebe1e3e367f9adfeac56b19ed7c5b5525a0d9fd8a469e0fc3cb6173a"
+    },
+    {
+      "path": "references/peripherals/EPWM/3.0/review.json",
+      "bytes": 7695,
+      "sha256": "cc0cfad204edfef8ec5fb529586988a14b6ab4e36bb570fbd11dfc4b860e974e"
+    },
+    {
+      "path": "references/peripherals/ESMC/1.0/README.md",
+      "bytes": 335,
+      "sha256": "68fd38632316f861674a9b6c3a7dc6b49a467703ac585c73b8dd5e05604bb86f"
+    },
+    {
+      "path": "references/peripherals/ESMC/1.0/parameters.json",
+      "bytes": 4736,
+      "sha256": "b083076d922a411eadc77509f49219a6e3abac0e1653724f02112b7ece2901ab"
+    },
+    {
+      "path": "references/peripherals/ESMC/2.0/README.md",
+      "bytes": 752,
+      "sha256": "0fa66566e649fc8f07cbbf8b2c4caef1283838b421d5514129be04eee34f7611"
+    },
+    {
+      "path": "references/peripherals/ESMC/2.0/parameters.json",
+      "bytes": 8818,
+      "sha256": "19c4258199e3c82ef7503b4bcce64a1d4a51d5b2e2d64b11edfc90d2ebcf5d81"
+    },
+    {
+      "path": "references/peripherals/ETH/1.0/README.md",
+      "bytes": 415,
+      "sha256": "dacd0cfc9f703d3c077b66bb0d876d1e10b582d36ba4edc992d4d8f38c21ba9c"
+    },
+    {
+      "path": "references/peripherals/ETH/1.0/parameters.json",
+      "bytes": 3123,
+      "sha256": "68979e55755c34b8915f1e052651ab5f9a0eb557ac8cea6a6b7ac1734013cfd9"
+    },
+    {
+      "path": "references/peripherals/ETH/1.0/review.json",
+      "bytes": 5263,
+      "sha256": "ed1f8aa072bad9d2f167d93f54dbe49c5446c0ede5399ac64798db0f07653195"
+    },
+    {
+      "path": "references/peripherals/FDCAN/1.0/README.md",
+      "bytes": 420,
+      "sha256": "86453f83d3a9a3b8fac3d30a94cc5459a0204cced5571f51e38b835ba9287330"
+    },
+    {
+      "path": "references/peripherals/FDCAN/1.0/parameters.json",
+      "bytes": 21449,
+      "sha256": "daa20e8aa7eb2bb0d1e60bf33a4619c33ad2b06c2f310d82141415abb5a03786"
+    },
+    {
+      "path": "references/peripherals/FDCAN/1.0/review.json",
+      "bytes": 920,
+      "sha256": "a1900bddd83f55f7a702f6ee858b47c95c927104c33664713f2d69212f4a63ed"
+    },
+    {
+      "path": "references/peripherals/FSMC/1.0/README.md",
+      "bytes": 418,
+      "sha256": "a2893161088da1e27d9c2626ab84673f1d55527d5ef9d52ca2d2ffc12ad31ce0"
+    },
+    {
+      "path": "references/peripherals/FSMC/1.0/parameters.json",
+      "bytes": 8647,
+      "sha256": "b863b0bd12a8eb14c3d9d970b7533065b7092161c9f72ef863c4af9b1ec142a1"
+    },
+    {
+      "path": "references/peripherals/FSMC/1.0/review.json",
+      "bytes": 23392,
+      "sha256": "39766e89a7e2545da849c27ae88856797155066c4cf57c59e1a709d34a534c29"
+    },
+    {
+      "path": "references/peripherals/HDIV/1.0/README.md",
+      "bytes": 335,
+      "sha256": "9f1cefcc04c1966bbd8f94bbe18168672f6256a6b128283f93b2419b97efec2d"
+    },
+    {
+      "path": "references/peripherals/HDIV/1.0/parameters.json",
+      "bytes": 761,
+      "sha256": "8e71107919f0c6349b69281d7c2e071431521ddf29a043c5671186ce09e67866"
+    },
+    {
+      "path": "references/peripherals/I2C/1.0/README.md",
+      "bytes": 311,
+      "sha256": "6ebd6393bf6b116f1b770a494f6cb0d3493fa85de3a2e10683e75b6efa2ef9f7"
+    },
+    {
+      "path": "references/peripherals/I2C/1.0/parameters.json",
+      "bytes": 8664,
+      "sha256": "08897eff61f811a4511132f0013404d9532f5115ed515d0c895abd2fcf679fbb"
+    },
+    {
+      "path": "references/peripherals/I2C/2.0/README.md",
+      "bytes": 685,
+      "sha256": "ce2abd946523787ad6854f00c3ca5edc10d48730e42aafcf51690af893f2e180"
+    },
+    {
+      "path": "references/peripherals/I2C/2.0/parameters.json",
+      "bytes": 3917,
+      "sha256": "b367e431c98ec44cea889db967db4158247a7af083e0df7f18a398b9eb2061fa"
+    },
+    {
+      "path": "references/peripherals/I2C/2.0/review.json",
+      "bytes": 656,
+      "sha256": "93a7070ecc7b134f28e2cd8a67479d446b2f1df4b35c1c92f90beb186f2c9da8"
+    },
+    {
+      "path": "references/peripherals/I2C/4.0/README.md",
+      "bytes": 739,
+      "sha256": "b8ae08944df0a0dd73da44ab426ab18e5859bfeea2a57585bd92932a0ed75a67"
+    },
+    {
+      "path": "references/peripherals/I2C/4.0/parameters.json",
+      "bytes": 7015,
+      "sha256": "bc21afb970a87545cb0103c516b0ad98101540e1bb51864aa48475696e583e6e"
+    },
+    {
+      "path": "references/peripherals/I2C/4.0/review.json",
+      "bytes": 1179,
+      "sha256": "ad1f119333c5a732b45e0180a43cb490e6f46d2093f87a8ff4d897266420b6be"
+    },
+    {
+      "path": "references/peripherals/I2S/1.0/README.md",
+      "bytes": 310,
+      "sha256": "530bd88f2b2c81040b411297426b26358313cb398effffb68f5152e0ec751eb8"
+    },
+    {
+      "path": "references/peripherals/I2S/1.0/parameters.json",
+      "bytes": 5610,
+      "sha256": "dfb912249125b51704217648abad519b822129701ca98bab0a2dfa5e3fe0bec1"
+    },
+    {
+      "path": "references/peripherals/I3C/1.0/README.md",
+      "bytes": 334,
+      "sha256": "4a2db108e1245ab9f6b8025b28a807cc1b8be027ea7986ea77e5562486fc9644"
+    },
+    {
+      "path": "references/peripherals/I3C/1.0/parameters.json",
+      "bytes": 26701,
+      "sha256": "00650379e2515dd67e4ba36d3d2fb2b06083dd6473864e8e98ecc4d743bd7c37"
+    },
+    {
+      "path": "references/peripherals/IWDG/1.0/README.md",
+      "bytes": 312,
+      "sha256": "1d61f2baac3cf6db556f14621c96434e26c9a32f2498969872d4a236b337ebd6"
+    },
+    {
+      "path": "references/peripherals/IWDG/1.0/parameters.json",
+      "bytes": 1973,
+      "sha256": "23d2f944308c1a16fa3ce8d4f0d34e98791d589c70ba78e49827d7e5829e3445"
+    },
+    {
+      "path": "references/peripherals/JPEG/1.0/README.md",
+      "bytes": 335,
+      "sha256": "40cfbabfc91674931aaad4a4f45133d393a08ff0e4ee217ab57ea1b52b902640"
+    },
+    {
+      "path": "references/peripherals/JPEG/1.0/parameters.json",
+      "bytes": 1432,
+      "sha256": "ae1eb75b4f46b756f48d4eb565c53f7d1eadfbcc414851f6edb19fe61cfac330"
+    },
+    {
+      "path": "references/peripherals/LCD/1.0/README.md",
+      "bytes": 311,
+      "sha256": "a6730e9d2b718d2b0fcda5b467102d44849cd4e9c908afb98d594b5ab827b9bd"
+    },
+    {
+      "path": "references/peripherals/LCD/1.0/parameters.json",
+      "bytes": 17922,
+      "sha256": "44f298e7f94162c781463a9d5487ebbd3549ae931998428aabbd4424d586bfd2"
+    },
+    {
+      "path": "references/peripherals/LCD/2.0/README.md",
+      "bytes": 1091,
+      "sha256": "3b98f9b1820a3260cba9451ae307b657be565f4418cdeb0590a6cbcf1932e4b0"
+    },
+    {
+      "path": "references/peripherals/LCD/2.0/parameters.json",
+      "bytes": 30985,
+      "sha256": "10aa90b7886f9bb23a7fa71bdc1516d320a44879fd4ed4ed3e0ae201ea9821c2"
+    },
+    {
+      "path": "references/peripherals/LCDC/1.0/README.md",
+      "bytes": 336,
+      "sha256": "869c21db198a05fe04bef0306b33836de8e06e99de8d85407f8efc71875f7f79"
+    },
+    {
+      "path": "references/peripherals/LCDC/1.0/parameters.json",
+      "bytes": 46733,
+      "sha256": "f9a09ea36b5d926fcd2c53f487d2c237e6ad622e7c2ed818d9d36a557da2dbb2"
+    },
+    {
+      "path": "references/peripherals/LCDC/1.0/review.json",
+      "bytes": 4896,
+      "sha256": "7533674a178b1a15a5557a274a0e59363c0b3f116045269c5d711f10b642aee9"
+    },
+    {
+      "path": "references/peripherals/LED/1.0/README.md",
+      "bytes": 334,
+      "sha256": "48eec808f50c249afa9b466588475d75fdcee1f0e2f058cb638bc2826da14bb4"
+    },
+    {
+      "path": "references/peripherals/LED/1.0/parameters.json",
+      "bytes": 6316,
+      "sha256": "e253b74381f2ab889cd85703521c514deccc09d5dad1b159f3cf244a433c17fc"
+    },
+    {
+      "path": "references/peripherals/LED/1.0/review.json",
+      "bytes": 1250,
+      "sha256": "9019bbdd3d32a919c95938f35cba2486a77f5203a7194c1de5333e7aaf0a3d1d"
+    },
+    {
+      "path": "references/peripherals/LPTIM/1.0/README.md",
+      "bytes": 314,
+      "sha256": "cd2a9fecb90bc9427360f8a6ef9a16c324cd6403701b77e63190218f6dc668ed"
+    },
+    {
+      "path": "references/peripherals/LPTIM/1.0/parameters.json",
+      "bytes": 2293,
+      "sha256": "99d35f8ef43a84494cef9ec012a62b8a362a65c52cbeb86742c0cc260a7802e1"
+    },
+    {
+      "path": "references/peripherals/LPTIM/2.0/README.md",
+      "bytes": 856,
+      "sha256": "2039317e4b1851fbe3a25808b3e6c9becadeacd90c403e7477378df01a96528f"
+    },
+    {
+      "path": "references/peripherals/LPTIM/2.0/parameters.json",
+      "bytes": 3220,
+      "sha256": "74d1d705cd8a0bddf3b92ea473c2b4d0d4f4ff0feace40115349a5a564dbbcf9"
+    },
+    {
+      "path": "references/peripherals/LPTIM/2.0/review.json",
+      "bytes": 3122,
+      "sha256": "32fe38228a6f79b0dcc3374ea658547af9b6eb6b241e8a92fcf9e1bfc13c85bd"
+    },
+    {
+      "path": "references/peripherals/LPTIM/4.0/README.md",
+      "bytes": 893,
+      "sha256": "d19d3016f4a64967d999b1b8689ff2627ff4e3da9d27de80a0cbc89977266079"
+    },
+    {
+      "path": "references/peripherals/LPTIM/4.0/parameters.json",
+      "bytes": 4078,
+      "sha256": "8bdbfb52b88874d77fefe4d1a1f8107b8a8df55b17afa1776d20fa01493e6472"
+    },
+    {
+      "path": "references/peripherals/LPTIM/4.0/review.json",
+      "bytes": 3377,
+      "sha256": "67006179f36982e627d027508fd84c77d4a9cf5e84b8ca5a1252291645994b6d"
+    },
+    {
+      "path": "references/peripherals/LPUART/1.0/README.md",
+      "bytes": 422,
+      "sha256": "876df4ce667f4c887ab40dde792d9dc62b7f405973b80725aeed1e0c8a254659"
+    },
+    {
+      "path": "references/peripherals/LPUART/1.0/parameters.json",
+      "bytes": 12188,
+      "sha256": "c51571d654db43ce4688eb46dd32fcdfe3903648603b5e617aba32424a7187c0"
+    },
+    {
+      "path": "references/peripherals/LPUART/1.0/review.json",
+      "bytes": 1064,
+      "sha256": "9514fc78e4881ef30641048c9e4b7114bbfc8beb41224407b278deeea5393a33"
+    },
+    {
+      "path": "references/peripherals/LPUART/2.0/README.md",
+      "bytes": 599,
+      "sha256": "e36ff76e1e554a542911a2c206e0d7d27866b7d229a08d7a53784995c9b1816f"
+    },
+    {
+      "path": "references/peripherals/LPUART/2.0/parameters.json",
+      "bytes": 14898,
+      "sha256": "fe476416b79d140ac4e91096f14a51d82487272b2a0864a8c17759bdc3391de9"
+    },
+    {
+      "path": "references/peripherals/LPUART/2.0/review.json",
+      "bytes": 1223,
+      "sha256": "722fcac8d42451498f738ea208aea31fb314cdea7d3f5d447020479d19c2cab7"
+    },
+    {
+      "path": "references/peripherals/LVDS/1.0/README.md",
+      "bytes": 335,
+      "sha256": "b38203128ad9c0ac121506bdab610d2525f7be4a45eaecca0d58253d67e190b0"
+    },
+    {
+      "path": "references/peripherals/LVDS/1.0/parameters.json",
+      "bytes": 2881,
+      "sha256": "e11c03f0ff876ba113b572baff95de7b97ed8b95b6fbb7855f65ee6a326a6066"
+    },
+    {
+      "path": "references/peripherals/OPA/1.0/README.md",
+      "bytes": 310,
+      "sha256": "d4372c1148ea64d62a880c4b7662fe19507675d17639c092edabec68235e0283"
+    },
+    {
+      "path": "references/peripherals/OPA/1.0/parameters.json",
+      "bytes": 829,
+      "sha256": "36aedf2a9c4a436e555f8499d8400f821249238688e87c2b32733ce96cb4b90e"
+    },
+    {
+      "path": "references/peripherals/OPA/2.0/README.md",
+      "bytes": 478,
+      "sha256": "825f3405731afcaf444b2b9168393be62823eede648df4567dd2b40f5efb0978"
+    },
+    {
+      "path": "references/peripherals/OPA/2.0/parameters.json",
+      "bytes": 3264,
+      "sha256": "cf9dc7055f5536f55a9beddb1ccc2e1a06d7a2f4bfbdcc0b48b4c6b74eb55d4b"
+    },
+    {
+      "path": "references/peripherals/OPA/3.0/README.md",
+      "bytes": 512,
+      "sha256": "55203282d803edf1043d332bc768ddc04fae0136233b6619f21f728da15b8610"
+    },
+    {
+      "path": "references/peripherals/OPA/3.0/parameters.json",
+      "bytes": 4137,
+      "sha256": "bed8980736daabf3e48448d65ddca7c00b6fd8f57a79177e966f4d41be01d97a"
+    },
+    {
+      "path": "references/peripherals/OPIPSRAM/1.0/README.md",
+      "bytes": 344,
+      "sha256": "044523df99825164a31755ba42d16b305f7c32e2c2210087438b9bed962af05a"
+    },
+    {
+      "path": "references/peripherals/OPIPSRAM/1.0/parameters.json",
+      "bytes": 7015,
+      "sha256": "5298ad0ddaf03fb9ba3a1d057fe670756a4c8ba8479991e10cb019084b55e8bc"
+    },
+    {
+      "path": "references/peripherals/OSPI/1.0/README.md",
+      "bytes": 418,
+      "sha256": "d1229ceb3635aec910f162a79ac813295f337005e7dd65e5657dd9e0a3f158e3"
+    },
+    {
+      "path": "references/peripherals/OSPI/1.0/parameters.json",
+      "bytes": 9908,
+      "sha256": "942da0ebf21e09e241497d96760ece4df4328daf486e47fd0e4248c0c62164d4"
+    },
+    {
+      "path": "references/peripherals/OSPI/1.0/review.json",
+      "bytes": 3319,
+      "sha256": "2f50328e8a362a79f511218ce43616134c6ec1ddd8ad756c21ab75a714169bbf"
+    },
+    {
+      "path": "references/peripherals/OTFDEC/1.0/README.md",
+      "bytes": 339,
+      "sha256": "ad17f40a008f4038c9350f5aa28e0b71eb1a3bec1c74f016694f218aba0ceba0"
+    },
+    {
+      "path": "references/peripherals/OTFDEC/1.0/parameters.json",
+      "bytes": 1451,
+      "sha256": "ec56465f44df03db36ed447ba1b63b1dcb4b687e865c609bfddfe6503a0c7b61"
+    },
+    {
+      "path": "references/peripherals/PVD/1.0/README.md",
+      "bytes": 310,
+      "sha256": "55be8f8d63eb2b61f07e5a14c285eae153d4b7cce4773c2ae2ef0d0d7149537b"
+    },
+    {
+      "path": "references/peripherals/PVD/1.0/parameters.json",
+      "bytes": 5110,
+      "sha256": "4710850cfce69d74e32e92aa19d42983c2dae9a81e48de254cba5f19acecb43a"
+    },
+    {
+      "path": "references/peripherals/PVD/2.0/README.md",
+      "bytes": 513,
+      "sha256": "3b0ce1d4d97e4630959d45023db19900b126991c203a928e77b4ee83d135db39"
+    },
+    {
+      "path": "references/peripherals/PVD/2.0/parameters.json",
+      "bytes": 4938,
+      "sha256": "c2b9c3069c113b9286792f4c6ec833e349fd7028ecb270cbe5f10eac41b914cf"
+    },
+    {
+      "path": "references/peripherals/PVD/4.0/README.md",
+      "bytes": 465,
+      "sha256": "8f6d5c923b982ac1382492832fa9b69c7030059d1adcb08be735945079fc8029"
+    },
+    {
+      "path": "references/peripherals/PVD/4.0/parameters.json",
+      "bytes": 4130,
+      "sha256": "66a19a04e9ddc24686322892df1515057c2a8ebfa8cb968f79337a7839ef3160"
+    },
+    {
+      "path": "references/peripherals/PWM/1.0/README.md",
+      "bytes": 420,
+      "sha256": "99d74b6d49339bc1ca6378585b23407ede404daabfbb0e94d858ab57f35facc5"
+    },
+    {
+      "path": "references/peripherals/PWM/1.0/parameters.json",
+      "bytes": 9025,
+      "sha256": "f0bf7b14f728e4b113009dcce598a1ec843903ca75463cf9c9a592f0e6d5f7e7"
+    },
+    {
+      "path": "references/peripherals/PWM/1.0/review.json",
+      "bytes": 9588,
+      "sha256": "117c501a1f7acd6608f52456dcec5315f245c9e9bae0fb2c2fa37fc6e056eb6e"
+    },
+    {
+      "path": "references/peripherals/PWM/3.0/README.md",
+      "bytes": 908,
+      "sha256": "284f42acb988783f78b1ff9a3124854cba535335eb8a65aaf308f236bd3d9c44"
+    },
+    {
+      "path": "references/peripherals/PWM/3.0/parameters.json",
+      "bytes": 6344,
+      "sha256": "a450a4f7cc5d76d22f2d7dbe7bfe62a90a13396d7a48d50c240f83576da21759"
+    },
+    {
+      "path": "references/peripherals/PWM/3.0/review.json",
+      "bytes": 7840,
+      "sha256": "3177711fe136ad2feed742c27a72923401cdfc8a99c8d8b954067c01e826eb3b"
+    },
+    {
+      "path": "references/peripherals/PWM/4.0/README.md",
+      "bytes": 1077,
+      "sha256": "81d8d7091e8dbf5db543a971db1faebeda8e7cc6a4097c76bf8ad1b945b37d41"
+    },
+    {
+      "path": "references/peripherals/PWM/4.0/parameters.json",
+      "bytes": 3477,
+      "sha256": "664b4f85d2551248aed5cd97a73f17b3a308195f52dbe9b7dc0a624cb27321a3"
+    },
+    {
+      "path": "references/peripherals/PWM/4.0/review.json",
+      "bytes": 3365,
+      "sha256": "770ad2f6afdac1b296bf9b9fab1b5282e0be3d5b2bfdd5e3b990bd24b8f43b28"
+    },
+    {
+      "path": "references/peripherals/PWR/1.0/README.md",
+      "bytes": 334,
+      "sha256": "bce9464b7c452e4287418900975c91761e0b4a7c2fa4717e3f413a073bb6ae3b"
+    },
+    {
+      "path": "references/peripherals/PWR/1.0/parameters.json",
+      "bytes": 23125,
+      "sha256": "891a6fd3c4e475eae3fb565bbe13973c6bbcdddcd40ff9cb7ea8def60a0752b2"
+    },
+    {
+      "path": "references/peripherals/PWR/3.0/README.md",
+      "bytes": 1134,
+      "sha256": "b09fc8929f34877043e497f76066e82e2a8c43393d89ed74c007f12050125144"
+    },
+    {
+      "path": "references/peripherals/PWR/3.0/parameters.json",
+      "bytes": 10908,
+      "sha256": "7ca3121bbe8579cb48e942899a3576a195bffe664e5dae1b68372fef5ff07ded"
+    },
+    {
+      "path": "references/peripherals/PWR/4.0/README.md",
+      "bytes": 1155,
+      "sha256": "84511b7eb97acb272df0eb05c67227d0d459e63aa7b4c3512b5f3d0617d20b12"
+    },
+    {
+      "path": "references/peripherals/PWR/4.0/parameters.json",
+      "bytes": 14133,
+      "sha256": "379ab98e5b845ef2a5192c3cc8c846f6987db311017d0695783a72b63cf0772a"
+    },
+    {
+      "path": "references/peripherals/PWR/4.0/review.json",
+      "bytes": 2048,
+      "sha256": "c175329f6e95a1a17095776353eb9f5f7f17d9eb62d0fa0ada5a1a2ca42ed581"
+    },
+    {
+      "path": "references/peripherals/README.md",
+      "bytes": 1750,
+      "sha256": "7c92a818d66c5bc605eda183120b9f846ae9b925550029b2b9bfbec3128ac71a"
+    },
+    {
+      "path": "references/peripherals/RNG/1.0/README.md",
+      "bytes": 333,
+      "sha256": "1d42cb2da4b4392b5fa0e2ff44bed234c4d703a4d9baec9d6b8955ab62100bd7"
+    },
+    {
+      "path": "references/peripherals/RNG/1.0/parameters.json",
+      "bytes": 1648,
+      "sha256": "864903ab09d7f7640da42a67a2f505905d43bd3d181f988fa5754d1722df3fa5"
+    },
+    {
+      "path": "references/peripherals/RTC/1.0/README.md",
+      "bytes": 310,
+      "sha256": "f688bda7a96f96e131d6641019520965a857f2815fa28c4f2f25f1c3b7f94dd0"
+    },
+    {
+      "path": "references/peripherals/RTC/1.0/parameters.json",
+      "bytes": 3378,
+      "sha256": "5c12321c11515bdbb295831e52042e3f5df399056cf202cf3ea4cfda68f22f45"
+    },
+    {
+      "path": "references/peripherals/RTC/6.0/README.md",
+      "bytes": 675,
+      "sha256": "104ac72f8d85cbc80c0aeb02f3f6eb31d1d00750e2c665c81cb47b8d89833cd9"
+    },
+    {
+      "path": "references/peripherals/RTC/6.0/parameters.json",
+      "bytes": 3247,
+      "sha256": "f1bce0c367a45f59365bb3437702c99d5447e2f91d8cd3746dfbc934a34e3b29"
+    },
+    {
+      "path": "references/peripherals/RTC/6.0/review.json",
+      "bytes": 1795,
+      "sha256": "e4d91bd63a051a5b3c3282ae8003303dcf550941b0d1a319241e9931588fbf63"
+    },
+    {
+      "path": "references/peripherals/RTC/7.0/README.md",
+      "bytes": 1055,
+      "sha256": "cdbb95ee3fd2b8c06fa571cb32af53cfc77b8a0c3f94a443c87315076a9bbdd1"
+    },
+    {
+      "path": "references/peripherals/RTC/7.0/parameters.json",
+      "bytes": 4010,
+      "sha256": "2e918f8694cc9207e6a1587a4257a9e4ef8a0c0cf92c3c21f7538ed3005277e6"
+    },
+    {
+      "path": "references/peripherals/RTC/7.0/review.json",
+      "bytes": 22544,
+      "sha256": "e879dbb41e064527ccbdf29c846355d0eb12e8eaef4325884b6b66f6835bc99a"
+    },
+    {
+      "path": "references/peripherals/SDIO/1.0/README.md",
+      "bytes": 335,
+      "sha256": "d15e636fb3826d2dcae8462817b99be01230b946e6b89553f52b52cf26c8b608"
+    },
+    {
+      "path": "references/peripherals/SDIO/1.0/parameters.json",
+      "bytes": 1512,
+      "sha256": "55b0a929501937238d21662533aafa43509832de14cda245952ebf30e1fc73ea"
+    },
+    {
+      "path": "references/peripherals/SDMMC/1.0/README.md",
+      "bytes": 337,
+      "sha256": "8e4c6acd59f024c37ef6721549206f53aa49b8258ad98bc6db9c4279f44cb257"
+    },
+    {
+      "path": "references/peripherals/SDMMC/1.0/parameters.json",
+      "bytes": 2578,
+      "sha256": "5412648ee91cfbdc67c5896638663cdda7c2fd2cd6a96de65d497090e6174563"
+    },
+    {
+      "path": "references/peripherals/SE/1.0/README.md",
+      "bytes": 331,
+      "sha256": "3b5dcb6123bd7a256a5f5709890d473b7351478d023b6ff20bed609176662379"
+    },
+    {
+      "path": "references/peripherals/SE/1.0/parameters.json",
+      "bytes": 885,
+      "sha256": "9af951ff4bc8183c0f13d9c2fc55c48270a1b1914eb68ffce117e04b033560a8"
+    },
+    {
+      "path": "references/peripherals/SPI/1.0/README.md",
+      "bytes": 310,
+      "sha256": "412445f801bcebaadb038a0a2ef9a7b0fa53e14afcfc559bddbc8a4f29cb8588"
+    },
+    {
+      "path": "references/peripherals/SPI/1.0/parameters.json",
+      "bytes": 7907,
+      "sha256": "3aaed2085687fcbcd8e1b11900f2432549619dcc020167eeb4e05e083c35e13c"
+    },
+    {
+      "path": "references/peripherals/SPI/2.0/README.md",
+      "bytes": 618,
+      "sha256": "aea250b525b941debc362a82bfb0ff781a0b87b454cba59f7ebcac72530774bf"
+    },
+    {
+      "path": "references/peripherals/SPI/2.0/parameters.json",
+      "bytes": 5706,
+      "sha256": "6f368a7263d56ff42193045cf4bc827af07ecc66100cd47815352c4de1440c80"
+    },
+    {
+      "path": "references/peripherals/SPI/2.0/review.json",
+      "bytes": 1547,
+      "sha256": "34b2b5df51b3a9a90a7a23ce3ff4135687711c35b7101501ca80dac8c7f55a3d"
+    },
+    {
+      "path": "references/peripherals/SPI/3.0/README.md",
+      "bytes": 537,
+      "sha256": "560c249653cd1789b5b46e699e2d09669bbd292dcbafe772c1ef775efa88eed6"
+    },
+    {
+      "path": "references/peripherals/SPI/3.0/parameters.json",
+      "bytes": 6675,
+      "sha256": "b8a248d39211d9319507a05cb4b88233d44eb90977811081e0024be5d7265981"
+    },
+    {
+      "path": "references/peripherals/SPI/3.0/review.json",
+      "bytes": 1780,
+      "sha256": "2d7c457ab9b070717350e4cf4d0cd976fa74188ca4c75aeeb2a8411cda777d07"
+    },
+    {
+      "path": "references/peripherals/TIM/1.0/README.md",
+      "bytes": 573,
+      "sha256": "e3dbc7a2481d2ed7f6cd91d14c8fbf6bf8ec3ac542b083fbf3d14a8f54072da0"
+    },
+    {
+      "path": "references/peripherals/TIM/1.0/parameters.json",
+      "bytes": 520,
+      "sha256": "a9eb44f8b3783c6774cdfab9de713c516b232b685e73d2253c3513f766f3bddf"
+    },
+    {
+      "path": "references/peripherals/TIM/1.0/profiles/advanced_tim1_8.json",
+      "bytes": 76784,
+      "sha256": "c532ecca858d45ba763745c8ca920ea94bb19535ff9e92df76b3fbbb72196f42"
+    },
+    {
+      "path": "references/peripherals/TIM/1.0/profiles/basic_tim6_7.json",
+      "bytes": 3950,
+      "sha256": "6a9f4d36f2e74d4d05422f60c1085ec6b99f38d0feb815a177fca942a38e18fc"
+    },
+    {
+      "path": "references/peripherals/TIM/1.0/profiles/general_tim14.json",
+      "bytes": 12883,
+      "sha256": "573874e4415f75b5912f869e754ed2512a565257fb222a620ab255d682c3d1b4"
+    },
+    {
+      "path": "references/peripherals/TIM/1.0/profiles/general_tim15.json",
+      "bytes": 51063,
+      "sha256": "5395cd2b05a8296d2282c69ec925e94407966968f164d5d64471f49deb5d3796"
+    },
+    {
+      "path": "references/peripherals/TIM/1.0/profiles/general_tim16_17.json",
+      "bytes": 22666,
+      "sha256": "e0aaef43026bd2c937fe3beed35d3d802125e97ce69d8bef3a0230f7b35e4fd1"
+    },
+    {
+      "path": "references/peripherals/TIM/1.0/profiles/general_tim2_3.json",
+      "bytes": 60576,
+      "sha256": "702d99f3eb210709f24fff0e140603de4f2d6952648873204591a71c1558e239"
+    },
+    {
+      "path": "references/peripherals/TIM/F032/README.md",
+      "bytes": 2573,
+      "sha256": "5957727cf0f6826a6754855282cb73ddd646343c33314d8e3c7ddaccc320bae0"
+    },
+    {
+      "path": "references/peripherals/TIM/F032/parameters.json",
+      "bytes": 24003,
+      "sha256": "43031e8d77885af86809e0215a1d3df85bb0514cab9d9609e63d5d7479001825"
+    },
+    {
+      "path": "references/peripherals/TIM/F032/review.json",
+      "bytes": 173621,
+      "sha256": "bf9e00f2e6dda15b76d6c5116aaed024005d06e932c2a2cff17c06216697a50b"
+    },
+    {
+      "path": "references/peripherals/TIM/F415/README.md",
+      "bytes": 2465,
+      "sha256": "d4806022650a56f581f49c1156ab6bdae1bf34a13b04290a3f713ede2ec42ef9"
+    },
+    {
+      "path": "references/peripherals/TIM/F415/parameters.json",
+      "bytes": 17692,
+      "sha256": "058a4b5775998d0a909ab6f1f5d894ea8c78d3ff23ca2c41dacb0d13bd576a2b"
+    },
+    {
+      "path": "references/peripherals/TIM/F415/review.json",
+      "bytes": 115162,
+      "sha256": "e5db84ceb3d58f08ad00beedec9dd079989f6e3c40cf71a3bc3a241133c882ae"
+    },
+    {
+      "path": "references/peripherals/TK/1.0/README.md",
+      "bytes": 414,
+      "sha256": "f8f868d892c89e231caebdd8cc1435bcf88d6567642131aa268c65bd12b32f61"
+    },
+    {
+      "path": "references/peripherals/TK/1.0/parameters.json",
+      "bytes": 83465,
+      "sha256": "a34d291e7ce567682457ac4bcc9e546d433d33f93eef16ffc88bbf541b127a48"
+    },
+    {
+      "path": "references/peripherals/TK/1.0/review.json",
+      "bytes": 609,
+      "sha256": "2b9f74b407d1e9a8fa76a6f27efde0c2c83d6cdd3b6a92be14107536c6d62659"
+    },
+    {
+      "path": "references/peripherals/UART/1.0/README.md",
+      "bytes": 417,
+      "sha256": "4ca32c70ef51bf601935d99c88d91ae1f9f8c3a3f52ba00bb1413a0a4fe6a296"
+    },
+    {
+      "path": "references/peripherals/UART/1.0/parameters.json",
+      "bytes": 4702,
+      "sha256": "2babd31330612a245c90785c5171997018a771865b1ebe42d420198e6b0752f7"
+    },
+    {
+      "path": "references/peripherals/UART/1.0/review.json",
+      "bytes": 1008,
+      "sha256": "15e3e93714b563e64560623bac5bc2616ffa22eccfb788285811048e5a9ee4b4"
+    },
+    {
+      "path": "references/peripherals/USART/1.0/README.md",
+      "bytes": 691,
+      "sha256": "daf3d77fdcbb480b61bdeeb78b602e19db2e6b7c8df1e8d9662f30d6fe569857"
+    },
+    {
+      "path": "references/peripherals/USART/1.0/parameters.json",
+      "bytes": 21798,
+      "sha256": "a56c01e1027552ff3978cc2859328610e34186ad7efda2d67511ce44740e5786"
+    },
+    {
+      "path": "references/peripherals/USART/3.0/README.md",
+      "bytes": 568,
+      "sha256": "f26b6465eb243112fdd65ee39270f5fa43bf46c622a6a0fa768943f56c8acfcf"
+    },
+    {
+      "path": "references/peripherals/USART/3.0/parameters.json",
+      "bytes": 21377,
+      "sha256": "f566f1d877a5563cc1860460068adc00351892f05177e81380de57c8e37d7cdb"
+    },
+    {
+      "path": "references/peripherals/USART/4.0/README.md",
+      "bytes": 1063,
+      "sha256": "17cfacdb386427b5260bee09853b874550845e3d25948e7e1c7ccc7ba8060274"
+    },
+    {
+      "path": "references/peripherals/USART/4.0/parameters.json",
+      "bytes": 28905,
+      "sha256": "59f2f52ad79ea5b29be4cac09694c2b9a2959241588b9a1fc15a0ed25cbb94c9"
+    },
+    {
+      "path": "references/peripherals/USB/1.0/README.md",
+      "bytes": 310,
+      "sha256": "010f3abfd02fef7464c23e4a3a228becf77226f82ab2e3530fb383a8d98718fc"
+    },
+    {
+      "path": "references/peripherals/USB/1.0/parameters.json",
+      "bytes": 798,
+      "sha256": "dd2f7c85ef8a313d2bb092580e31677ae281767a945629eb7d972262dea0a469"
+    },
+    {
+      "path": "references/peripherals/USB_OTG_FS/1.0/README.md",
+      "bytes": 429,
+      "sha256": "0570a95db74d101a570d8b07ecf5a4f6592b1aea2fea9180e703282efc1bb0df"
+    },
+    {
+      "path": "references/peripherals/USB_OTG_FS/1.0/parameters.json",
+      "bytes": 3608,
+      "sha256": "19551bd0819164d572a36c84a103a2e553f885134317b0811af2e908864b091b"
+    },
+    {
+      "path": "references/peripherals/USB_OTG_FS/1.0/review.json",
+      "bytes": 1496,
+      "sha256": "aefaba745ef9898f0285e0fce09bb65c5c486ea437002d53adebb0718f95b0f7"
+    },
+    {
+      "path": "references/peripherals/USB_OTG_FS/2.0/README.md",
+      "bytes": 668,
+      "sha256": "b01068fae18e4d1fc603913f5079d64e79c602b49fa58e998b5c803ec73ad84d"
+    },
+    {
+      "path": "references/peripherals/USB_OTG_FS/2.0/parameters.json",
+      "bytes": 5482,
+      "sha256": "1b09002efe06b9aba8519bd266812ec47c6da76001ebdf65785f4a9efe86d102"
+    },
+    {
+      "path": "references/peripherals/USB_OTG_FS/2.0/review.json",
+      "bytes": 1695,
+      "sha256": "d6645f2fbfb74cb09c5b80a7b833d07ebf33679dfb1281e81c46203cbbc9a5b5"
+    },
+    {
+      "path": "references/peripherals/USB_OTG_HS/1.0/README.md",
+      "bytes": 429,
+      "sha256": "9851430683ff6bdaab6ac449a269d7411c9761f6a793e186a070ee21a857d71d"
+    },
+    {
+      "path": "references/peripherals/USB_OTG_HS/1.0/parameters.json",
+      "bytes": 6227,
+      "sha256": "230e4d482c3c683027d7e3a24dae6153577f7dbf8341d667caa12a0dcdfb8081"
+    },
+    {
+      "path": "references/peripherals/USB_OTG_HS/1.0/review.json",
+      "bytes": 1490,
+      "sha256": "f5be3fab14b4fa5526fbda63adf078f1b89107681215f54415146aa965796428"
+    },
+    {
+      "path": "references/peripherals/VREFBUF/1.0/README.md",
+      "bytes": 341,
+      "sha256": "875c8e210dd60f32f0b199d9ff9e4b2e446943a651109df2314a772669db2d54"
+    },
+    {
+      "path": "references/peripherals/VREFBUF/1.0/parameters.json",
+      "bytes": 1819,
+      "sha256": "66fd8c3207508101c0dee494adeab48b7f910be364ad878e3007e05ddd9a195b"
+    },
+    {
+      "path": "references/peripherals/WWDG/1.0/README.md",
+      "bytes": 312,
+      "sha256": "6f76d6274c805dbd294103fb482edc315efcc879ad06179ca878fd174bbe66cc"
+    },
+    {
+      "path": "references/peripherals/WWDG/1.0/parameters.json",
+      "bytes": 2267,
+      "sha256": "93f7fbcebf7f57ff4beb23e5038884ee1515bb1bcf0fb8b2e75f5abd751dbd22"
+    },
+    {
+      "path": "references/peripherals/catalog.md",
+      "bytes": 3008,
+      "sha256": "5f817f32e4d2f47c1a3826e925cffa180b61d9abaf6d59929d26858754c0250e"
+    },
+    {
+      "path": "references/peripherals/index.json",
+      "bytes": 45747,
+      "sha256": "55220b5dc8e8739a82fe58429c44b78043ff731694e1f9275003cb416ea92df2"
+    },
+    {
+      "path": "templates/series/coverage-baseline.json",
+      "bytes": 166,
+      "sha256": "628b34cb0ce626e9293ecfaccd199087cfcf924ed3bddffc51154035f17cc2bc"
+    },
+    {
+      "path": "templates/series/coverage-plan.json",
+      "bytes": 194,
+      "sha256": "9e12be9c785b53ee469c806724be2b195eb961eb9ded0fd33ea01bcbfc5dd79a"
+    },
+    {
       "path": "templates/series/module.json",
-      "bytes": 808,
-      "sha256": "f2e10157a13fd665e6d300ac23ef8f4cfbf8e58f44d32d8fb7f546ee57856932"
+      "bytes": 947,
+      "sha256": "33863ea72b2ec4980454d09f492a4c04ae9dfe7836850c286f1386b57eea8586"
     },
     {
       "path": "templates/series/sources.json",
@@ -396,13 +1346,28 @@
     },
     {
       "path": "tools/build/build.mjs",
-      "bytes": 5926,
-      "sha256": "cf4f30dca1db41a624e803f2e706c76858ab925546ab76caf020822a76efd390"
+      "bytes": 7660,
+      "sha256": "97563cc960edc742c177bcaf6bdad9e3d0786e569a72c919f1f381faf8c92a88"
+    },
+    {
+      "path": "tools/build/lib/base-knowledge.mjs",
+      "bytes": 3499,
+      "sha256": "56db4ad14aad375c464003b6e7cc8eaeb9121a9523a4398acaacc01ce14938e0"
+    },
+    {
+      "path": "tools/build/lib/device-inventory.mjs",
+      "bytes": 4612,
+      "sha256": "5db8e709eca279709c9da039f81e2224f41b2190f3ee85c93ede29b3c8c5d80c"
+    },
+    {
+      "path": "tools/build/lib/peripheral-format.mjs",
+      "bytes": 5695,
+      "sha256": "c302169a71c2a79fdd1f8c4165e18839f79b9e3d4cfedfd5d1a7016cf923b20e"
     },
     {
       "path": "tools/build/lib/production-review.mjs",
-      "bytes": 889,
-      "sha256": "eef7ab1dbe7ec3551d20a2f1566a51c73351f164e85a4204b002488f4fe7c1db"
+      "bytes": 2129,
+      "sha256": "1b93aff9251ff37f6a0c602a25361858dd136835e7a3310ff81226937f390cf6"
     },
     {
       "path": "tools/build/lib/source-contents.cjs",
@@ -421,28 +1386,33 @@
     },
     {
       "path": "tools/build/pack-release.mjs",
-      "bytes": 5243,
-      "sha256": "d1c89fc47c8cef1a6c8a8d8072ddd0a9ce0c0758440d88b4c52ed1bb8e21918c"
+      "bytes": 5740,
+      "sha256": "11173d22d8009c7a4399295e3874c23285fbeae70be55aa89f69c5e21f6c4452"
     },
     {
       "path": "tools/build/series.mjs",
-      "bytes": 1592,
-      "sha256": "c5b43b7b5d1b44a984a57630e7bef8e7204ceaf7d8cb7f98ba85e872d3327620"
+      "bytes": 2252,
+      "sha256": "853774cc1193724462132af234ecf6850207ff756aaa7e2c9b1b7eb8a46a65d8"
     },
     {
       "path": "tools/build/verify.mjs",
-      "bytes": 22629,
-      "sha256": "85bf16dc8600c0d1d5d05c698430b60c7b98822a9b319b310dc5f4323807f393"
+      "bytes": 26323,
+      "sha256": "448df5c4be37a2a862c275bef8dc7f4ee7f0a49239bd132c875b655c6c33b382"
     },
     {
       "path": "tools/clock-resolve.cjs",
-      "bytes": 16392,
-      "sha256": "ec32e5f614f04afc0539a14c19f268d9e4607bc41d12c6152eedc801a8694842"
+      "bytes": 17891,
+      "sha256": "98d1901f5f2198304468496d6c13e2385154644f3de8bdba16eccadc245e5a50"
+    },
+    {
+      "path": "tools/lib/parameter-modules.cjs",
+      "bytes": 1212,
+      "sha256": "36a7017f303aa2e5f401c549b3fcf543367c529edf38a37a18269fa929df7231"
     },
     {
       "path": "tools/pack/pack-knowledge-skill.cjs",
-      "bytes": 9069,
-      "sha256": "65d693dda1986577b016ea65c1dee9ae46dbd9e4b0537f0044f28daa983a3351"
+      "bytes": 9639,
+      "sha256": "73b66117f23126babec3c60d51783eeb111bf8a11ebefcda29417d3227b4cc08"
     },
     {
       "path": "tools/parse/README.md",
@@ -466,13 +1436,13 @@
     },
     {
       "path": "tools/query/query.cjs",
-      "bytes": 50016,
-      "sha256": "6776fed897441635734833e618e41ea135ecfd338ddfa640a183fc982d2c4d3f"
+      "bytes": 51061,
+      "sha256": "e54737c1a8655e775dbb9b744141411c7fe05cf44d52e5654ecb93f2bb95a94b"
     },
     {
       "path": "tools/vendor-knowledge/prepare.mjs",
-      "bytes": 3656,
-      "sha256": "ac6432b37fdc6adf17e23e00b9efae95df9d8a24360046e78605c5ca136b0a5b"
+      "bytes": 6012,
+      "sha256": "4f1febf432f8c53a6692a7bae0cbebfc052bfc35a5c782e9577edaab83018d56"
     },
     {
       "path": "tools/vendor-knowledge/read-pdf.mjs",
@@ -481,23 +1451,33 @@
     },
     {
       "path": "tools/vendor-knowledge/registration.mjs",
-      "bytes": 808,
-      "sha256": "98dca199737cde7ce41931b29054dc6c925f413e3ed97782d89a7da879281a2c"
+      "bytes": 1841,
+      "sha256": "529b4efecd5c464675f79f99e5d42e6089ae43d84b576e39f9616a095c0f5350"
     },
     {
       "path": "tools/vendor-knowledge/request.mjs",
-      "bytes": 2802,
-      "sha256": "dc23074ba9e6cbd1a5adae04be12ed87dc81cd23f46bf87ab0d60c2e5aa2428b"
+      "bytes": 4749,
+      "sha256": "fc192e47b97ad32e01ff035756eadef0161fba728dedb5f7583fc74054941759"
+    },
+    {
+      "path": "tools/vendor-knowledge/review-signature.mjs",
+      "bytes": 1039,
+      "sha256": "45d5784419797f6d8caec16da0d47b8f78c7e1cecd2373bf01ab22ab5a58312a"
     },
     {
       "path": "tools/vendor-knowledge/review.mjs",
-      "bytes": 12697,
-      "sha256": "9eec4b53ab43ddd704e902be9a7868d5d9f5f93785c7c4c8b6db52c30c8e9e87"
+      "bytes": 19039,
+      "sha256": "ef208300f80c9af4c075a29b78d31d8bc5f55fd48c784a53e79c92766206091b"
     },
     {
       "path": "tools/vendor-knowledge/routes.mjs",
       "bytes": 5398,
       "sha256": "eb3876dad12ba4dc7e7093c17577227bd6752a3489c0a46fb52df7e72ea13c17"
+    },
+    {
+      "path": "tools/vendor-knowledge/series-coverage.mjs",
+      "bytes": 3568,
+      "sha256": "db4b35416d18245b5221ecb73455c5344bb9ee158f277df705fadd11ae202eaf"
     },
     {
       "path": "tools/vendor-knowledge/serve-review.mjs",
@@ -508,6 +1488,16 @@
       "path": "tools/vendor-knowledge/sources.mjs",
       "bytes": 2163,
       "sha256": "c1a857cc0feea9a0bd7be9138509b7fc12b40ebab42f1ea288c02e242618be7d"
+    },
+    {
+      "path": "tools/vendor-knowledge/validate-clock.mjs",
+      "bytes": 1103,
+      "sha256": "bb368a3075fea2872bca902cc2bf66466375727cb74cfc67063e977e3824edf1"
+    },
+    {
+      "path": "tools/vendor-knowledge/validate-peripheral.mjs",
+      "bytes": 543,
+      "sha256": "21d92be7f069e68d6d14ebcc3f93bf302fc3fdcb08cc6b6e212a23b173bf5e0d"
     },
     {
       "path": "vendor.json",

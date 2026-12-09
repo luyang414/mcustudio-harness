@@ -1,0 +1,128 @@
+{
+  "ipType": "OPA",
+  "profiles": {
+    "2.0": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "InputPlus": {
+              "label": "Input[+]",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "OPA_INP1",
+                  "label": "OPA INP1 from PD3",
+                  "signals": [
+                    "INP1"
+                  ]
+                },
+                {
+                  "value": "OPA_INP2",
+                  "label": "OPA INP2 from PC2",
+                  "signals": [
+                    "INP2"
+                  ]
+                }
+              ],
+              "role": "signal-add",
+              "templateInitial": "disable"
+            },
+            "InputMinus": {
+              "label": "Input[-]",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "OPA_INN1",
+                  "label": "OPA INM1 from PD2",
+                  "signals": [
+                    "INM1"
+                  ]
+                },
+                {
+                  "value": "OPA_INN2",
+                  "label": "OPA INM2 from PC1",
+                  "signals": [
+                    "INM2"
+                  ]
+                }
+              ],
+              "role": "signal-add",
+              "templateInitial": "disable"
+            },
+            "OutputSelection": {
+              "label": "Output Selection",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "OPA_OUT1",
+                  "label": "OPA Output To PD4",
+                  "signals": [
+                    "OUT1"
+                  ]
+                },
+                {
+                  "value": "OPA_OUT2",
+                  "label": "OPA Output To PD1",
+                  "signals": [
+                    "OUT2"
+                  ]
+                },
+                {
+                  "value": "OPA_OUT3",
+                  "label": "OPA Output To PC8",
+                  "signals": [
+                    "OUT3"
+                  ]
+                },
+                {
+                  "value": "OPA_OUT4",
+                  "label": "OPA Output To PC9",
+                  "signals": [
+                    "OUT4"
+                  ]
+                }
+              ],
+              "role": "signal-add",
+              "templateInitial": "disable"
+            }
+          }
+        },
+        "Parameter": {
+          "parameters": {}
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    }
+  }
+}

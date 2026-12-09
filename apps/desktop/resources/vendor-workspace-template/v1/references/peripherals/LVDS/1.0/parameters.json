@@ -1,0 +1,118 @@
+{
+  "ipType": "LVDS",
+  "profiles": {
+    "1.0": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "Activated": {
+              "label": "Activated",
+              "type": "boolean",
+              "templateInitial": false
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "parameters": {
+            "ColorCoding": {
+              "label": "Color Coding",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "RGB666",
+                  "label": "RGB666"
+                },
+                {
+                  "value": "RGB888",
+                  "label": "RGB888"
+                }
+              ],
+              "templateInitial": "RGB888"
+            },
+            "DataMapping": {
+              "label": "Data Mapping",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "VESA",
+                  "label": "VESA"
+                },
+                {
+                  "value": "JEIDA",
+                  "label": "JEIDA"
+                }
+              ],
+              "templateInitial": "VESA"
+            },
+            "DataEnabledPolarity": {
+              "label": "Data Enabled Polarity",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "High",
+                  "label": "High"
+                },
+                {
+                  "value": "Low",
+                  "label": "Low"
+                }
+              ],
+              "templateInitial": "High"
+            },
+            "HsyncPolarity": {
+              "label": "HSYNC Polarity",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "High",
+                  "label": "High"
+                },
+                {
+                  "value": "Low",
+                  "label": "Low"
+                }
+              ],
+              "templateInitial": "High"
+            },
+            "VsyncPolarity": {
+              "label": "VSYNC Active Polarity",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "High",
+                  "label": "High"
+                },
+                {
+                  "value": "Low",
+                  "label": "Low"
+                }
+              ],
+              "templateInitial": "High"
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    }
+  }
+}

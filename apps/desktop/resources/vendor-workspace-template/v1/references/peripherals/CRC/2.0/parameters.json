@@ -1,0 +1,130 @@
+{
+  "ipType": "CRC",
+  "profiles": {
+    "2.0": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "Activated": {
+              "label": "Activated",
+              "type": "boolean",
+              "templateInitial": false
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "parameters": {
+            "Polynomial": {
+              "label": "Default Polynomial State",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "Disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "Enable",
+                  "label": "Enable"
+                }
+              ],
+              "templateInitial": "Enable"
+            },
+            "InitValue": {
+              "label": "Default Init Value State",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "Disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "Enable",
+                  "label": "Enable"
+                }
+              ],
+              "templateInitial": "Enable"
+            },
+            "InputDataMode": {
+              "label": "Input Data Inversion Mode",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "None",
+                  "label": "None"
+                },
+                {
+                  "value": "Byte",
+                  "label": "Byte"
+                },
+                {
+                  "value": "HalfWord",
+                  "label": "HalfWord"
+                },
+                {
+                  "value": "Word",
+                  "label": "Word"
+                }
+              ],
+              "templateInitial": "None"
+            },
+            "OutputDataMode": {
+              "label": "Output Data Inversion Mode",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "Disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "Enable",
+                  "label": "Enable"
+                }
+              ],
+              "templateInitial": "Disable"
+            },
+            "InputDataFormat": {
+              "label": "Input Data Format",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "Bytes",
+                  "label": "Bytes"
+                },
+                {
+                  "value": "HalfWords",
+                  "label": "HalfWords"
+                },
+                {
+                  "value": "Words",
+                  "label": "Words"
+                }
+              ],
+              "templateInitial": "Bytes"
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,220 @@
+{
+  "ipType": "CORDIC",
+  "profiles": {
+    "2.0": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "Activated": {
+              "label": "Activated",
+              "type": "boolean",
+              "templateInitial": false
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "parameters": {
+            "Function": {
+              "label": "Operation Function",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "cosine",
+                  "label": "Calculate Cosine"
+                },
+                {
+                  "value": "sine",
+                  "label": "Calculate Sine"
+                },
+                {
+                  "value": "phase",
+                  "label": "Calculate Phase"
+                },
+                {
+                  "value": "modulus",
+                  "label": "Calculate Modulus"
+                },
+                {
+                  "value": "arctangent",
+                  "label": "Calculate Arctangent"
+                },
+                {
+                  "value": "hyper_cosine",
+                  "label": "Calculate Hyperbolic Cosine"
+                },
+                {
+                  "value": "hyper_sine",
+                  "label": "Calculate Hyperbolic Sine"
+                },
+                {
+                  "value": "hyper_arctangent",
+                  "label": "Calculate Hyperbolic Arctangent"
+                },
+                {
+                  "value": "natural_log",
+                  "label": "Calculate Natural Logarithm"
+                },
+                {
+                  "value": "square",
+                  "label": "Calculate Square Root"
+                }
+              ],
+              "templateInitial": "sine"
+            },
+            "Precision": {
+              "label": "Number of cycles for calculation",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "1",
+                  "label": "1 cycle"
+                },
+                {
+                  "value": "2",
+                  "label": "2 cycles"
+                },
+                {
+                  "value": "3",
+                  "label": "3 cycles"
+                },
+                {
+                  "value": "4",
+                  "label": "4 cycles"
+                },
+                {
+                  "value": "5",
+                  "label": "5 cycles"
+                },
+                {
+                  "value": "6",
+                  "label": "6 cycles"
+                }
+              ],
+              "templateInitial": "6"
+            },
+            "Scale": {
+              "label": "Scaling factor",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "0",
+                  "label": "0"
+                },
+                {
+                  "value": "1",
+                  "label": "1"
+                },
+                {
+                  "value": "2",
+                  "label": "2"
+                },
+                {
+                  "value": "3",
+                  "label": "3"
+                },
+                {
+                  "value": "4",
+                  "label": "4"
+                },
+                {
+                  "value": "5",
+                  "label": "5"
+                },
+                {
+                  "value": "6",
+                  "label": "6"
+                },
+                {
+                  "value": "7",
+                  "label": "7"
+                }
+              ],
+              "templateInitial": "1"
+            },
+            "NbWrite": {
+              "label": "32-bit Write one Calculation",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "1",
+                  "label": "either only one 32-bit data input"
+                },
+                {
+                  "value": "2",
+                  "label": "two 32-bits data input"
+                }
+              ],
+              "templateInitial": "1"
+            },
+            "NbRead": {
+              "label": "32-bit Read one Calculation",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "1",
+                  "label": "either only one 32-bit data output"
+                },
+                {
+                  "value": "2",
+                  "label": "two 32-bits data output"
+                }
+              ],
+              "templateInitial": "1"
+            },
+            "InSize": {
+              "label": "Input Data Size",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "16",
+                  "label": "16bits"
+                },
+                {
+                  "value": "32",
+                  "label": "32bits"
+                }
+              ],
+              "templateInitial": "32"
+            },
+            "OutSize": {
+              "label": "Output Data Size",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "16",
+                  "label": "16bits"
+                },
+                {
+                  "value": "32",
+                  "label": "32bits"
+                }
+              ],
+              "templateInitial": "32"
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    }
+  }
+}

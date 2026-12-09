@@ -1,0 +1,278 @@
+{
+  "ipType": "I2C",
+  "profiles": {
+    "1.0": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "Mode": {
+              "type": "enum",
+              "label": "Mode",
+              "templateInitial": "disable",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "I2C",
+                  "label": "I2C",
+                  "signals": [
+                    "SCL",
+                    "SDA"
+                  ]
+                }
+              ],
+              "role": "mode"
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "groups": {
+            "I2CSettings": {
+              "label": "I2C Settings",
+              "parameters": {
+                "I2CSpeedMode": {
+                  "type": "enum",
+                  "label": "I2C Speed Mode",
+                  "templateInitial": "StandardMode",
+                  "options": [
+                    {
+                      "value": "StandardMode",
+                      "label": "Standard Mode"
+                    },
+                    {
+                      "value": "FastMode",
+                      "label": "Fast Mode"
+                    }
+                  ]
+                },
+                "ClockSpeed": {
+                  "type": "integer",
+                  "label": "I2C Speed Frequency(Hz)",
+                  "templateInitial": 100000,
+                  "min": 0,
+                  "max": 400000
+                },
+                "DutyCycle": {
+                  "type": "enum",
+                  "label": "Fast Mode Duty Cycle",
+                  "appliesWhen": {
+                    "I2CSpeedMode": {
+                      "eq": "FastMode"
+                    }
+                  },
+                  "templateInitial": "2",
+                  "options": [
+                    {
+                      "value": "2",
+                      "label": "Tlow/Thigh=2"
+                    },
+                    {
+                      "value": "16_9",
+                      "label": "Tlow/Thigh=16/9"
+                    }
+                  ]
+                },
+                "DataHoldTimeSel": {
+                  "type": "enum",
+                  "label": "Data Hold Time Selection",
+                  "templateInitial": "Hardware",
+                  "options": [
+                    {
+                      "value": "Hardware",
+                      "label": "Hardware"
+                    },
+                    {
+                      "value": "Software",
+                      "label": "Software"
+                    }
+                  ]
+                },
+                "NoStretchMode": {
+                  "type": "enum",
+                  "label": "Clock No Stretch Mode",
+                  "templateInitial": "Disable",
+                  "options": [
+                    {
+                      "value": "Disable",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "Enable",
+                      "label": "Enable"
+                    }
+                  ]
+                }
+              }
+            },
+            "Addressing": {
+              "label": "Addressing",
+              "parameters": {
+                "AddressingMode": {
+                  "type": "enum",
+                  "label": "Address mode",
+                  "templateInitial": "7BIT",
+                  "options": [
+                    {
+                      "value": "7BIT",
+                      "label": "7-bit"
+                    },
+                    {
+                      "value": "10BIT",
+                      "label": "10-bit"
+                    }
+                  ]
+                },
+                "DualAddressMode": {
+                  "type": "enum",
+                  "label": "Dual Address mode",
+                  "appliesWhen": {
+                    "AddressingMode": {
+                      "eq": "7BIT"
+                    }
+                  },
+                  "templateInitial": "Enable",
+                  "options": [
+                    {
+                      "value": "Disable",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "Enable",
+                      "label": "Enable"
+                    }
+                  ]
+                },
+                "OwnAddress1": {
+                  "type": "integer",
+                  "label": "Own address 1",
+                  "description": "本机地址（自身从机地址），不是主机要访问的从机器件地址；主机收发时目标地址由应用传入。",
+                  "templateInitial": 160,
+                  "min": 0,
+                  "max": 1023,
+                  "format": "hex"
+                },
+                "OwnAddress2": {
+                  "type": "integer",
+                  "label": "Own address 2",
+                  "description": "第二本机地址（自身从机地址），不是目标从机器件地址。",
+                  "appliesWhen": {
+                    "AddressingMode": {
+                      "eq": "7BIT"
+                    },
+                    "DualAddressMode": {
+                      "eq": "Enable"
+                    }
+                  },
+                  "templateInitial": 0,
+                  "min": 0,
+                  "max": 255,
+                  "format": "hex"
+                },
+                "OwnAddress2Masks": {
+                  "type": "enum",
+                  "label": "Secondary Slave Address Mask",
+                  "templateInitial": "NOMASK",
+                  "options": [
+                    {
+                      "value": "NOMASK",
+                      "label": "No Mask"
+                    },
+                    {
+                      "value": "MASK1",
+                      "label": "Mask 1"
+                    },
+                    {
+                      "value": "MASK2",
+                      "label": "Mask 2"
+                    },
+                    {
+                      "value": "MASK3",
+                      "label": "Mask 3"
+                    },
+                    {
+                      "value": "MASK4",
+                      "label": "Mask 4"
+                    },
+                    {
+                      "value": "MASK5",
+                      "label": "Mask 5"
+                    },
+                    {
+                      "value": "MASK6",
+                      "label": "Mask 6"
+                    },
+                    {
+                      "value": "MASK7",
+                      "label": "Mask 7"
+                    }
+                  ],
+                  "appliesWhen": {
+                    "DualAddressMode": {
+                      "eq": "Enable"
+                    }
+                  }
+                },
+                "GeneralCallMode": {
+                  "type": "enum",
+                  "label": "General Call address detection",
+                  "templateInitial": "Disable",
+                  "options": [
+                    {
+                      "value": "Disable",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "Enable",
+                      "label": "Enable"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      },
+      "hints": [
+        {
+          "scope": "MODE",
+          "text": "I2C 的 Mode=I2C 不区分主机和从机；主机收发用 HAL_I2C_Master_Transmit/Receive，从机、SMBus、中断和 DMA 需结合参考手册和 SDK 另行确认。",
+          "basis": [
+            "参考手册 I2C 主机模式",
+            "SDK I2C 例程"
+          ]
+        },
+        {
+          "scope": "I2CSettings",
+          "text": "实际 SCL 速率受 PCLK、ClockSpeed、滤波器、上拉和总线电容影响；F072E 不提供 DataHoldTimeSel 和 OwnAddress2Masks，查询会按实例删除这两个字段。",
+          "basis": [
+            "参考手册 I2C 时钟和时序",
+            "SDK I2C_HandleTypeDef"
+          ]
+        }
+      ]
+    }
+  }
+}

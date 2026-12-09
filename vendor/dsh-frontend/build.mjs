@@ -21,8 +21,9 @@ import { deliverableCardsOverlay } from './deliverable-cards.mjs'
 import { promptTemplateSaveOverlay } from './prompt-template-save.mjs'
 import { boardNetlistIntakeOverlay } from './board-netlist-intake.mjs'
 import { documentAttachmentsOverlay } from './document-attachments.mjs'
+import { workspaceRegistrationOverlay } from './workspace-registration.mjs'
 
-const browserOverlays = [terminalDiagnosticOverlay, turnChangesHistoryOverlay, deliverableCardsOverlay, promptTemplateSaveOverlay, boardNetlistIntakeOverlay, documentAttachmentsOverlay]
+const browserOverlays = [terminalDiagnosticOverlay, turnChangesHistoryOverlay, deliverableCardsOverlay, promptTemplateSaveOverlay, boardNetlistIntakeOverlay, documentAttachmentsOverlay, workspaceRegistrationOverlay]
 
 const root = import.meta.dirname
 const source = join(root, 'source')

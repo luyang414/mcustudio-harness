@@ -9,6 +9,9 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { verifyInheritedKnowledge } from './lib/base-knowledge.mjs'
+import { verifyDeviceInventory } from './lib/device-inventory.mjs'
+import { readPeripheralCatalog, verifyPeripheralInstance } from './lib/peripheral-format.mjs'
 import { loadSeries, seriesArgs, skillsRoot } from './series.mjs'
 
 const require = createRequire(import.meta.url)
@@ -19,15 +22,15 @@ const fail = message => {
 
 function selectedSeries() {
   try {
-    const args = seriesArgs({ 'skill-dir': { type: 'string' } })
-    const { module, moduleRoot } = loadSeries(args.series)
-    return { module, moduleRoot, skillDir: resolve(args['skill-dir'] ?? join(skillsRoot, module.skill.skill_id)) }
+    const args = seriesArgs({ 'skill-dir': { type: 'string' }, scope: { type: 'string' } })
+    const { module, moduleRoot } = loadSeries(args.series, args.scope)
+    return { module, moduleRoot, scope: args.scope, skillDir: resolve(args['skill-dir'] ?? join(skillsRoot, module.skill.skill_id)) }
   } catch (error) {
     fail(error.message)
   }
 }
 
-const { module: moduleJson, moduleRoot, skillDir } = selectedSeries()
+const { module: moduleJson, moduleRoot, scope, skillDir } = selectedSeries()
 const expectedId = moduleJson.skill.skill_id
 const suitePath = join(moduleRoot, 'tests', 'verify-bundle.mjs')
 const seriesChecks = existsSync(suitePath) ? await import(pathToFileURL(suitePath)) : {}
@@ -72,7 +75,8 @@ function checkCoverage(knowledgeDir) {
   }
   for (const item of coverage.items) {
     if (!isText(item?.ipType) || !isText(item.status) || !isTextList(item.parts)
-      || !isText(item.scope) || !isTextList(item.gaps)) {
+      || !isText(item.scope) || !isTextList(item.gaps)
+      || (item.instances !== undefined && (!isTextList(item.instances) || !item.instances.length || !item.parts.length))) {
       fail('coverage.json contains an invalid item')
     }
   }
@@ -247,6 +251,27 @@ for (const entry of readdirSync(skillsDir, { withFileTypes: true })) {
 
 const knowledgeDir = join(skillDir, 'references', 'knowledge')
 const dataManifest = JSON.parse(readFileSync(join(knowledgeDir, 'manifest.json'), 'utf8'))
+const coverageFile = join(knowledgeDir, 'coverage.json')
+const coverage = existsSync(coverageFile) ? JSON.parse(readFileSync(coverageFile, 'utf8')) : undefined
+const scopedCoverage = (coverage?.items ?? []).filter(item => Array.isArray(item.instances))
+if (scope === 'peripheral') {
+  try {
+    const parts = [...new Set(scopedCoverage.flatMap(item => item.parts))]
+    const part = moduleJson.parts.find(entry => entry.id === parts[0])
+    const instances = [...new Set(scopedCoverage.flatMap(item => item.instances))]
+    const locked = moduleJson.production.tasks.some(id => {
+      const task = JSON.parse(readFileSync(join(moduleRoot, 'tasks', id + '.json'), 'utf8'))
+      return instances.length === 1 && instances[0] === task.instance
+        && JSON.stringify(task.basePackage) === JSON.stringify(coverage?.basePackage)
+    })
+    if (parts.length !== 1 || part === undefined || !locked || coverage?.basePackage === undefined) {
+      fail('peripheral coverage must match a registered task and its base package')
+    }
+    verifyInheritedKnowledge(skillDir, coverage.basePackage, { series: moduleJson.series, part: part.id, instance: instances[0] })
+  } catch (error) {
+    fail(error.message)
+  }
+}
 if (dataManifest.series !== moduleJson.series || dataManifest.id !== expectedPackageId || dataManifest.version !== manifest.version
   || JSON.stringify([...dataManifest.devices].sort()) !== JSON.stringify([...expectedTarget.parts].sort())) {
   fail('bundled knowledge manifest does not match the selected series, package, version and parts')
@@ -306,6 +331,22 @@ for (const file of actual) {
 }
 if (declared.size > 0) fail(`missing declared file: ${[...declared.keys()][0]}`)
 checkCoverage(knowledgeDir)
+try {
+  verifyDeviceInventory(knowledgeDir, moduleJson, scope)
+} catch (error) {
+  fail(error.message)
+}
+
+for (const item of scopedCoverage) {
+  if (!dataManifest.coveredIpTypes.includes(item.ipType)) fail('scoped coverage IP type is not declared: ' + item.ipType)
+  for (const part of item.parts) {
+    if (!expectedTarget.parts.includes(part)) fail('scoped coverage device is not declared: ' + part)
+    const { instances } = JSON.parse(readFileSync(join(knowledgeDir, 'devices', part, 'ips.json'), 'utf8'))
+    for (const instance of item.instances) {
+      if (instances[instance]?.ipType !== item.ipType) fail('scoped coverage instance is not declared: ' + part + ' / ' + instance)
+    }
+  }
+}
 
 const bundledSources = JSON.parse(readFileSync(join(skillDir, 'references', 'sources', 'manifest.json'), 'utf8'))
 if (bundledSources.distribution !== manifest.distribution) fail('bundled sources distribution does not match the package')
@@ -392,7 +433,12 @@ if (existsSync(evidencePath)) {
 
 const { query } = require(join(skillDir, 'query.cjs'))
 let checked = 0
-const consumerPaths = JSON.parse(readFileSync(join(knowledgeDir, 'clock.json'), 'utf8')).consumerPaths
+const clock = JSON.parse(readFileSync(join(knowledgeDir, 'clock.json'), 'utf8'))
+const { validateClockTree } = require('../clock-resolve.cjs')
+const clockIssues = validateClockTree(clock)
+if (clockIssues.length) fail('clock tree invalid: ' + clockIssues.join(', '))
+const { consumerPaths } = clock
+const peripheralCatalogs = new Map()
 for (const part of moduleJson.parts) {
   const context = { device: part.id, packageVersion: manifest.version }
   const info = query(knowledgeDir, { ...context, action: 'info' })
@@ -406,6 +452,24 @@ for (const part of moduleJson.parts) {
     const clockPath = consumerPaths[instance] ?? consumerPaths[instance.replace(/\d+$/, '')]
     if (!Array.isArray(clockPath) || clockPath.length === 0) {
       fail('desktop clock view requires a consumer path for ' + part.id + ' / ' + instance)
+    }
+    const rcc = query(knowledgeDir, { ...context, action: 'rcc', instance, includeFrequency: false })
+    if (rcc.status !== 'ok') fail('bundled RCC query unavailable for ' + part.id + ' / ' + instance)
+    checked += 1
+    if (!dataManifest.coveredIpTypes.includes(entry.ipType)) continue
+    const cover = scopedCoverage.filter(item => item.ipType === entry.ipType)
+    if (cover.length && !cover.some(item => item.parts.includes(part.id) && item.instances.includes(instance))) continue
+    const label = part.id + ' / ' + instance
+    try {
+      if (!peripheralCatalogs.has(entry.ipType)) {
+        if (!safeRelative(entry.ipType) || /[:/]/u.test(entry.ipType)) fail(label + ': invalid IP type')
+        const catalog = readPeripheralCatalog(join(knowledgeDir, 'ips', entry.ipType, 'parameters.json'))
+        if (catalog.ipType !== undefined && catalog.ipType !== entry.ipType) fail(label + ': IP type does not match parameters.json')
+        peripheralCatalogs.set(entry.ipType, catalog)
+      }
+      verifyPeripheralInstance(peripheralCatalogs.get(entry.ipType), entry, label)
+    } catch (error) {
+      fail(error.message)
     }
     const parameters = query(knowledgeDir, { ...context, action: 'parameters', instance })
     const guide = query(knowledgeDir, { ...context, action: 'guide', instance })

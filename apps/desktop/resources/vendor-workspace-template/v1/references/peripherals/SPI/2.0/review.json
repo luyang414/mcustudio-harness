@@ -1,0 +1,75 @@
+{
+  "ipType": "SPI",
+  "version": "2.0",
+  "sources": [
+    {
+      "path": "v3/ips/SPI/ui/2.0.cjs",
+      "sha256": "8a5e2bf156be938002e052ba70542ec7d12de2d4c1cb6a68e25b639e51ee3aba"
+    }
+  ],
+  "gaps": [
+    {
+      "profile": "2.0",
+      "field": "MODE.NSSMode",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          {
+            "value": "HardInput",
+            "signals": [
+              "NSS"
+            ]
+          },
+          {
+            "value": "HardOutput",
+            "signals": [
+              "NSS"
+            ]
+          }
+        ],
+        "appliesWhen": {
+          "Mode": {
+            "notIn": [
+              "disable"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.ClockParameters.BaudRatePrescaler",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "DIV2",
+          "DIV4",
+          "DIV8",
+          "DIV16",
+          "DIV32",
+          "DIV64",
+          "DIV128",
+          "DIV256"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.ClockParameters.CLKPolarity",
+      "reason": "initial_value_requires_review"
+    }
+  ],
+  "differences": {
+    "added": [
+      "Parameter.AdvancedParameters.SlaveFastMode"
+    ],
+    "removed": [
+      "Parameter.AdvancedParameters.CRCCalculation",
+      "Parameter.AdvancedParameters.CRCPolynomial"
+    ],
+    "changed": []
+  }
+}

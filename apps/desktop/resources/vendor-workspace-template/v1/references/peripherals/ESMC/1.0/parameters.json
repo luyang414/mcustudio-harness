@@ -1,0 +1,177 @@
+{
+  "ipType": "ESMC",
+  "profiles": {
+    "1.0": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "TransferFormat": {
+              "label": "Transfer Format",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "TRANSFER_FORMAT_SINGLE",
+                  "label": "Transfer on a single line",
+                  "signals": [
+                    "CLK",
+                    "IO0",
+                    "IO1"
+                  ]
+                },
+                {
+                  "value": "TRANSFER_FORMAT_DUAL",
+                  "label": "Transfer on two lines",
+                  "signals": [
+                    "CLK",
+                    "IO0",
+                    "IO1",
+                    "IO2",
+                    "IO3"
+                  ]
+                },
+                {
+                  "value": "TRANSFER_FORMAT_QUAD",
+                  "label": "Transfer on four lines",
+                  "signals": [
+                    "CLK",
+                    "IO0",
+                    "IO1",
+                    "IO2",
+                    "IO3"
+                  ]
+                },
+                {
+                  "value": "TRANSFER_FORMAT_OCTAL",
+                  "label": "Transfer on eight lines",
+                  "signals": [
+                    "CLK",
+                    "IO0",
+                    "IO1",
+                    "IO2",
+                    "IO3",
+                    "IO4",
+                    "IO5",
+                    "IO6",
+                    "IO7"
+                  ]
+                }
+              ],
+              "role": "signal-add",
+              "templateInitial": "disable"
+            },
+            "ESMC_SS0": {
+              "label": "SS0",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "SS0"
+              ]
+            },
+            "ESMC_SS1": {
+              "label": "SS1",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "SS1"
+              ]
+            },
+            "ESMC_SS2": {
+              "label": "SS2",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "SS2"
+              ]
+            },
+            "ESMC_SS3": {
+              "label": "SS3",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "SS3"
+              ]
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "parameters": {
+            "ClockPrescaler": {
+              "label": "Clock Prescaler",
+              "type": "integer",
+              "min": 2,
+              "max": 255,
+              "templateInitial": 2
+            },
+            "ClockMode": {
+              "label": "Clock Mode",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "CLOCK_MODE_0",
+                  "label": "Clk low, sample on 1st edge"
+                },
+                {
+                  "value": "CLOCK_MODE_1",
+                  "label": "Clk low, sample on 2nd edge"
+                },
+                {
+                  "value": "CLOCK_MODE_2",
+                  "label": "Clk high, sample on 1st edge"
+                },
+                {
+                  "value": "CLOCK_MODE_3",
+                  "label": "Clk high, sample on 2nd edge"
+                }
+              ],
+              "templateInitial": "CLOCK_MODE_0"
+            },
+            "DualFlash": {
+              "label": "Dual Flash",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "Disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "Enable",
+                  "label": "Enable"
+                }
+              ],
+              "templateInitial": "Disable"
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    }
+  }
+}

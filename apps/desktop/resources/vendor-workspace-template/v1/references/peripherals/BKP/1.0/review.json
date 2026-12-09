@@ -1,0 +1,27 @@
+{
+  "ipType": "BKP",
+  "version": "1.0",
+  "sources": [
+    {
+      "path": "v3/ips/BKP/ui/1.0.cjs",
+      "sha256": "7b00c4032e0461ade428d07d37abdff2b672d031b36df1352ed7fd91c15940bc"
+    }
+  ],
+  "gaps": [
+    {
+      "profile": "1.0",
+      "field": "MODE.TamperEnable",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.TamperTrigger",
+      "reason": "dynamic_condition"
+    }
+  ],
+  "differences": {
+    "added": [],
+    "removed": [],
+    "changed": []
+  }
+}

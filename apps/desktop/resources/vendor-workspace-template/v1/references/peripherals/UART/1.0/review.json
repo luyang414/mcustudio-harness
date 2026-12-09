@@ -1,0 +1,51 @@
+{
+  "ipType": "UART",
+  "version": "1.0",
+  "sources": [
+    {
+      "path": "v3/ips/UART/ui/1.0.cjs",
+      "sha256": "f6e602bf46a61c5d439a93d8705a9b5001e4a45e08f9da5aec321c56c86e22d1"
+    }
+  ],
+  "gaps": [
+    {
+      "profile": "1.0",
+      "field": "Parameter.AdvancedParameters.TxMode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Mode0",
+          "Mode1"
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.AdvancedParameters.RxMode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Soft",
+          "Hard"
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.AdvancedParameters.RxMatchAddr",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": "0",
+        "max": "255"
+      }
+    }
+  ],
+  "differences": {
+    "added": [],
+    "removed": [],
+    "changed": []
+  }
+}

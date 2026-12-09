@@ -1,0 +1,295 @@
+{
+  "ipType": "FSMC",
+  "profiles": {
+    "1.0": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {},
+          "groups": {
+            "NorFlashSramLcd0": {
+              "label": "NOR/SRAM Bank 1",
+              "parameters": {
+                "NorFlashChipSelect0": {
+                  "label": "Chip Select",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "disable",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "ne1",
+                      "label": "NE1",
+                      "signals": [
+                        "NE1"
+                      ]
+                    },
+                    {
+                      "value": "ne2",
+                      "label": "NE2",
+                      "signals": [
+                        "NE2"
+                      ]
+                    }
+                  ],
+                  "role": "signal-add",
+                  "templateInitial": "disable"
+                },
+                "MemoryType0": {
+                  "label": "Memory Type",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "disable",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "sram",
+                      "label": "SRAM",
+                      "signals": [
+                        "NOE",
+                        "NWE",
+                        "NL",
+                        "NWAIT"
+                      ]
+                    },
+                    {
+                      "value": "nor",
+                      "label": "NOR Flash",
+                      "signals": [
+                        "NOE",
+                        "NWE",
+                        "NL",
+                        "NWAIT"
+                      ]
+                    },
+                    {
+                      "value": "nand",
+                      "label": "NAND Flash",
+                      "signals": [
+                        "NOE",
+                        "NWE"
+                      ]
+                    }
+                  ],
+                  "role": "signal-add",
+                  "templateInitial": "disable",
+                  "appliesWhen": {
+                    "NorFlashChipSelect0": {
+                      "notIn": [
+                        "disable"
+                      ]
+                    }
+                  }
+                },
+                "MemoryDataWidth0": {
+                  "label": "Memory Data Width",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "bits8",
+                      "label": "8-bit",
+                      "signals": [
+                        "D0",
+                        "D1",
+                        "D2",
+                        "D3",
+                        "D4",
+                        "D5",
+                        "D6",
+                        "D7"
+                      ]
+                    },
+                    {
+                      "value": "bits16",
+                      "label": "16-bit",
+                      "signals": [
+                        "D0",
+                        "D1",
+                        "D2",
+                        "D3",
+                        "D4",
+                        "D5",
+                        "D6",
+                        "D7",
+                        "D8",
+                        "D9",
+                        "D10",
+                        "D11",
+                        "D12",
+                        "D13",
+                        "D14",
+                        "D15"
+                      ]
+                    }
+                  ],
+                  "role": "signal-add",
+                  "templateInitial": "bits8",
+                  "appliesWhen": {
+                    "MemoryType0": {
+                      "notIn": [
+                        "disable"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "NorFlashSramLcd1": {
+              "label": "NOR/SRAM Bank 2",
+              "parameters": {
+                "NorFlashChipSelect1": {
+                  "label": "Chip Select",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "disable",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "ne1",
+                      "label": "NE1",
+                      "signals": [
+                        "NE1"
+                      ]
+                    },
+                    {
+                      "value": "ne2",
+                      "label": "NE2",
+                      "signals": [
+                        "NE2"
+                      ]
+                    }
+                  ],
+                  "role": "signal-add",
+                  "templateInitial": "disable"
+                },
+                "MemoryType1": {
+                  "label": "Memory Type",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "disable",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "sram",
+                      "label": "SRAM",
+                      "signals": [
+                        "NOE",
+                        "NWE",
+                        "NL",
+                        "NWAIT"
+                      ]
+                    },
+                    {
+                      "value": "nor",
+                      "label": "NOR Flash",
+                      "signals": [
+                        "NOE",
+                        "NWE",
+                        "NL",
+                        "NWAIT"
+                      ]
+                    },
+                    {
+                      "value": "nand",
+                      "label": "NAND Flash",
+                      "signals": [
+                        "NOE",
+                        "NWE"
+                      ]
+                    }
+                  ],
+                  "role": "signal-add",
+                  "templateInitial": "disable",
+                  "appliesWhen": {
+                    "NorFlashChipSelect1": {
+                      "notIn": [
+                        "disable"
+                      ]
+                    }
+                  }
+                },
+                "MemoryDataWidth1": {
+                  "label": "Memory Data Width",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "bits8",
+                      "label": "8-bit",
+                      "signals": [
+                        "D0",
+                        "D1",
+                        "D2",
+                        "D3",
+                        "D4",
+                        "D5",
+                        "D6",
+                        "D7"
+                      ]
+                    },
+                    {
+                      "value": "bits16",
+                      "label": "16-bit",
+                      "signals": [
+                        "D0",
+                        "D1",
+                        "D2",
+                        "D3",
+                        "D4",
+                        "D5",
+                        "D6",
+                        "D7",
+                        "D8",
+                        "D9",
+                        "D10",
+                        "D11",
+                        "D12",
+                        "D13",
+                        "D14",
+                        "D15"
+                      ]
+                    }
+                  ],
+                  "role": "signal-add",
+                  "templateInitial": "bits8",
+                  "appliesWhen": {
+                    "MemoryType1": {
+                      "notIn": [
+                        "disable"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "Parameter": {
+          "parameters": {}
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    }
+  }
+}

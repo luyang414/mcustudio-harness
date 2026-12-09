@@ -1,0 +1,428 @@
+{
+  "ipType": "TIM",
+  "profile": "1.0/general_tim14",
+  "moduleOrder": [
+    "MODE",
+    "Parameter",
+    "GPIO",
+    "NVIC",
+    "DMA"
+  ],
+  "modules": {
+    "MODE": {
+      "label": "Mode",
+      "parameters": {
+        "Activated": {
+          "type": "boolean",
+          "label": "Activated",
+          "templateInitial": false
+        },
+        "Channel1": {
+          "type": "enum",
+          "label": "Channel 1",
+          "templateInitial": "disable",
+          "options": [
+            {
+              "value": "disable",
+              "label": "Disable"
+            },
+            {
+              "value": "ic_direct",
+              "label": "Input Capture direct mode",
+              "signals": [
+                "CH1"
+              ]
+            },
+            {
+              "value": "ic_direct_remap",
+              "label": "Input Capture direct mode from Remap"
+            },
+            {
+              "value": "oc",
+              "label": "Output Compare No Output"
+            },
+            {
+              "value": "oc_ch",
+              "label": "Output Compare CH1",
+              "signals": [
+                "CH1"
+              ]
+            },
+            {
+              "value": "pwm",
+              "label": "PWM Generation No Output"
+            },
+            {
+              "value": "pwm_ch",
+              "label": "PWM Generation CH1",
+              "signals": [
+                "CH1"
+              ]
+            },
+            {
+              "value": "forced_ch",
+              "label": "Forced Output CH1",
+              "signals": [
+                "CH1"
+              ]
+            }
+          ]
+        },
+        "OnePulseMode": {
+          "type": "boolean",
+          "label": "One Pulse Mode",
+          "templateInitial": false
+        }
+      }
+    },
+    "Parameter": {
+      "label": "Parameter",
+      "groups": {
+        "CounterSettings": {
+          "label": "Counter Settings",
+          "parameters": {
+            "Prescaler": {
+              "type": "integer",
+              "label": "Prescaler (PSC - 16 bits value)",
+              "templateInitial": 0,
+              "min": 0,
+              "max": 65535
+            },
+            "CounterMode": {
+              "type": "enum",
+              "label": "Counter Mode",
+              "templateInitial": "up",
+              "options": [
+                {
+                  "value": "up",
+                  "label": "Up"
+                }
+              ]
+            },
+            "CounterPeriod": {
+              "type": "integer",
+              "label": "Counter Period (AutoReload Register - 16 bits value)",
+              "templateInitial": 65535,
+              "min": 0,
+              "max": 65535
+            },
+            "InternalClockDivision": {
+              "type": "enum",
+              "label": "Internal Clock Division(CKD)",
+              "templateInitial": "div1",
+              "options": [
+                {
+                  "value": "div1",
+                  "label": "No Division"
+                },
+                {
+                  "value": "div2",
+                  "label": "Division by 2"
+                },
+                {
+                  "value": "div4",
+                  "label": "Division by 4"
+                }
+              ]
+            },
+            "AutoReloadPreload": {
+              "type": "enum",
+              "label": "Auto-reload preload",
+              "templateInitial": "disable",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "enable",
+                  "label": "Enable"
+                }
+              ]
+            }
+          }
+        },
+        "Channel1_Dynamic": {
+          "label": " ['ic_direct', 'ic_indirect', 'ic_trc', 'ic_direct_remap'].includes(.Channel1.value) ? 'Input Capture Channel 1' : .Channel1.value === 'oc' ? 'Output Compare No Output Channel 1' : .Channel1.value === 'oc_ch' ? 'Output Compare Channel 1' : .Channel1.value === 'oc_chn' ? 'Output Compare Channel 1N' : .Channel1.value === 'oc_ch_chn' ? 'Output Compare Channel 1 and Channel 1N' : ['pwm', 'pwm_ch'].includes(.Channel1.value) ? 'PWM Generation Channel 1' : .Channel1.value === 'pwm_chn' ? 'PWM Generation Channel 1N' : .Channel1.value === 'pwm_ch_chn' ? 'PWM Generation Channel 1 and Channel 1N' : .Channel1.value === 'forced_ch' ? 'Forced Output Channel 1' : .Channel1.value === 'forced_chn' ? 'Forced Output Channel 1N' : .Channel1.value === 'forced_ch_chn' ? 'Forced Output Channel 1 and Channel 1N' : 'Channel 1'",
+          "parameters": {
+            "Channel1_RemapForTIM14": {
+              "type": "enum",
+              "label": "TI1 remap capabilities for TIM14",
+              "templateInitial": "mco",
+              "options": [
+                {
+                  "value": "rtc",
+                  "label": "TIM14 Channel 1 is connected to RTC_clock"
+                },
+                {
+                  "value": "hse",
+                  "label": "TIM14 Channel 1 is connected to HSE/32"
+                },
+                {
+                  "value": "mco",
+                  "label": "TIM14 Channel 1 is connected to MCO"
+                }
+              ]
+            },
+            "Channel1_PolaritySelection": {
+              "type": "enum",
+              "label": "Polarity Selection",
+              "templateInitial": "rising",
+              "options": [
+                {
+                  "value": "rising",
+                  "label": "Rising Edge"
+                },
+                {
+                  "value": "falling",
+                  "label": "Falling Edge"
+                },
+                {
+                  "value": "both",
+                  "label": "Both Edges"
+                }
+              ]
+            },
+            "Channel1_ICSelection": {
+              "type": "enum",
+              "label": "IC Selection",
+              "templateInitial": "direct",
+              "options": [
+                {
+                  "value": "direct",
+                  "label": "Direct"
+                },
+                {
+                  "value": "indirect",
+                  "label": "Indirect"
+                },
+                {
+                  "value": "trc",
+                  "label": "TRC"
+                }
+              ]
+            },
+            "Channel1_PrescalerDivisionRatio": {
+              "type": "enum",
+              "label": "Prescaler Division Ratio",
+              "templateInitial": "div1",
+              "options": [
+                {
+                  "value": "div1",
+                  "label": "No division"
+                },
+                {
+                  "value": "div2",
+                  "label": "Division by 2"
+                },
+                {
+                  "value": "div4",
+                  "label": "Division by 4"
+                },
+                {
+                  "value": "div8",
+                  "label": "Division by 8"
+                }
+              ]
+            },
+            "Channel1_InputFilter": {
+              "type": "integer",
+              "label": "Input Filter",
+              "templateInitial": 0,
+              "min": 0,
+              "max": 15
+            },
+            "Channel1_Mode_OC": {
+              "type": "enum",
+              "label": "Mode",
+              "templateInitial": "timing",
+              "options": [
+                {
+                  "value": "timing",
+                  "label": "Fronzen (used fro Timing base)"
+                },
+                {
+                  "value": "active",
+                  "label": "Active Level on match"
+                },
+                {
+                  "value": "inactive",
+                  "label": "Inactive Level on match"
+                },
+                {
+                  "value": "toggle",
+                  "label": "Toggle on match"
+                },
+                {
+                  "value": "forced_active",
+                  "label": "Forced Active"
+                },
+                {
+                  "value": "forced_inactive",
+                  "label": "Forced Inactive"
+                }
+              ]
+            },
+            "Channel1_Mode_PWM": {
+              "type": "enum",
+              "label": "Mode",
+              "templateInitial": "pwm1",
+              "options": [
+                {
+                  "value": "pwm1",
+                  "label": "PWM mode 1"
+                },
+                {
+                  "value": "pwm2",
+                  "label": "PWM mode 2"
+                }
+              ]
+            },
+            "Channel1_Mode_Forced": {
+              "type": "enum",
+              "label": "Mode",
+              "templateInitial": "forced_active",
+              "options": [
+                {
+                  "value": "forced_active",
+                  "label": "Forced Active"
+                },
+                {
+                  "value": "forced_inactive",
+                  "label": "Forced Inactive"
+                }
+              ]
+            },
+            "Channel1_Pulse": {
+              "type": "integer",
+              "label": "Pulse (16 bits value)",
+              "templateInitial": 0,
+              "min": 0,
+              "max": 65535
+            },
+            "Channel1_OutputComparePreload": {
+              "type": "enum",
+              "label": "Output compare preload",
+              "templateInitial": "disable",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "enable",
+                  "label": "Enable"
+                }
+              ]
+            },
+            "Channel1_FastMode": {
+              "type": "enum",
+              "label": "Fast Mode",
+              "templateInitial": "disable",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "enable",
+                  "label": "Enable"
+                }
+              ]
+            },
+            "Channel1_CHPolarity": {
+              "type": "enum",
+              "label": "CH Polarity",
+              "templateInitial": "high",
+              "options": [
+                {
+                  "value": "high",
+                  "label": "High"
+                },
+                {
+                  "value": "low",
+                  "label": "Low"
+                }
+              ]
+            },
+            "Channel1_CHNPolarity": {
+              "type": "enum",
+              "label": "CHN Polarity",
+              "templateInitial": "high",
+              "options": [
+                {
+                  "value": "high",
+                  "label": "High"
+                },
+                {
+                  "value": "low",
+                  "label": "Low"
+                }
+              ]
+            },
+            "Channel1_CHIdleState": {
+              "type": "enum",
+              "label": "CH Idle State",
+              "templateInitial": "reset",
+              "options": [
+                {
+                  "value": "reset",
+                  "label": "Reset"
+                },
+                {
+                  "value": "set",
+                  "label": "Set"
+                }
+              ]
+            },
+            "Channel1_CHNIdleState": {
+              "type": "enum",
+              "label": "CHN Idle State",
+              "templateInitial": "reset",
+              "options": [
+                {
+                  "value": "reset",
+                  "label": "Reset"
+                },
+                {
+                  "value": "set",
+                  "label": "Set"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    "GPIO": {
+      "label": "GPIO",
+      "kind": "resource"
+    },
+    "NVIC": {
+      "label": "NVIC",
+      "kind": "resource"
+    },
+    "DMA": {
+      "label": "DMA",
+      "kind": "resource"
+    }
+  },
+  "hints": [
+    {
+      "scope": "TIM",
+      "text": "TIM1、TIM2/3、TIM6/7、TIM14/15/16/17 的能力按实例区分。参数表只覆盖部分模式条件。先核对实例和实际模式，再用参考手册及相应 SDK 例程核对通道、触发输入与互斥条件。",
+      "basis": [
+        "参考手册 TIM 类型和模式",
+        "SDK TIM 例程"
+      ]
+    },
+    {
+      "scope": "CounterSettings",
+      "text": "更新频率按 TIM_PCLK/(PSC+1)/(ARR+1) 计算，中心对齐模式再折半；TIM2 为 32 位计数器，TIM3 为 16 位计数器，TIM1 的 RCR 为 16 位，实际计数器和时钟以实例和 SDK 为准。",
+      "basis": [
+        "参考手册 TIM 计数器和时钟",
+        "SDK TIM_HandleTypeDef.Init"
+      ]
+    }
+  ]
+}

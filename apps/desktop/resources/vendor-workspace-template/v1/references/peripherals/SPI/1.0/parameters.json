@@ -1,0 +1,264 @@
+{
+  "ipType": "SPI",
+  "profiles": {
+    "1.0": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "Mode": {
+              "type": "enum",
+              "label": "Mode",
+              "templateInitial": "disable",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "MASTER:2LINES",
+                  "label": "Full-Duplex Master",
+                  "signals": [
+                    "SCK",
+                    "MISO",
+                    "MOSI"
+                  ]
+                },
+                {
+                  "value": "MASTER:1LINE",
+                  "label": "Half-Duplex Master",
+                  "signals": [
+                    "SCK",
+                    "MOSI"
+                  ]
+                },
+                {
+                  "value": "MASTER:2LINESRXONLY",
+                  "label": "Receive Only Master",
+                  "signals": [
+                    "SCK",
+                    "MISO"
+                  ]
+                },
+                {
+                  "value": "MASTER:2LINESTXONLY",
+                  "label": "Transmit Only Master",
+                  "signals": [
+                    "SCK",
+                    "MOSI"
+                  ]
+                }
+              ],
+              "role": "mode"
+            },
+            "NSSMode": {
+              "type": "enum",
+              "label": "Hardware CS Signal",
+              "role": "signal-add",
+              "description": "disable 表示软件 NSS，不占用 NSS 引脚；HardInput/HardOutput 才启用硬件 NSS 信号。",
+              "appliesWhen": {
+                "Mode": {
+                  "in": [
+                    "MASTER:2LINES",
+                    "MASTER:1LINE",
+                    "MASTER:2LINESRXONLY",
+                    "MASTER:2LINESTXONLY"
+                  ]
+                }
+              },
+              "templateInitial": "disable",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "HardInput",
+                  "label": "Hardware CS Input Signal",
+                  "signals": [
+                    "NSS"
+                  ]
+                },
+                {
+                  "value": "HardOutput",
+                  "label": "Hardware CS Output Signal",
+                  "signals": [
+                    "NSS"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "groups": {
+            "BasicParameters": {
+              "label": "Basic Parameters",
+              "parameters": {
+                "FirstBit": {
+                  "type": "enum",
+                  "label": "First Bit",
+                  "templateInitial": "MSB",
+                  "options": [
+                    {
+                      "value": "MSB",
+                      "label": "MSB First"
+                    },
+                    {
+                      "value": "LSB",
+                      "label": "LSB First"
+                    }
+                  ]
+                },
+                "DataSize": {
+                  "type": "enum",
+                  "label": "Frame bit num",
+                  "templateInitial": "8BIT",
+                  "options": [
+                    {
+                      "value": "8BIT",
+                      "label": "8 Bits"
+                    },
+                    {
+                      "value": "16BIT",
+                      "label": "16 Bits"
+                    }
+                  ]
+                }
+              }
+            },
+            "ClockParameters": {
+              "label": "Clock Parameters",
+              "parameters": {
+                "BaudRatePrescaler": {
+                  "type": "enum",
+                  "label": "Clock frequency division",
+                  "templateInitial": "DIV2",
+                  "options": [
+                    {
+                      "value": "DIV2",
+                      "label": "2"
+                    },
+                    {
+                      "value": "DIV4",
+                      "label": "4"
+                    },
+                    {
+                      "value": "DIV8",
+                      "label": "8"
+                    },
+                    {
+                      "value": "DIV16",
+                      "label": "16"
+                    },
+                    {
+                      "value": "DIV32",
+                      "label": "32"
+                    },
+                    {
+                      "value": "DIV64",
+                      "label": "64"
+                    },
+                    {
+                      "value": "DIV128",
+                      "label": "128"
+                    },
+                    {
+                      "value": "DIV256",
+                      "label": "256"
+                    }
+                  ],
+                  "appliesWhen": {
+                    "Mode": {
+                      "in": [
+                        "MASTER:2LINES",
+                        "MASTER:1LINE",
+                        "MASTER:2LINESRXONLY",
+                        "MASTER:2LINESTXONLY"
+                      ]
+                    }
+                  }
+                },
+                "CLKPolarity": {
+                  "type": "enum",
+                  "label": "Clock Polarity (CPOL)",
+                  "templateInitial": "Low",
+                  "options": [
+                    {
+                      "value": "Low",
+                      "label": "Low"
+                    },
+                    {
+                      "value": "High",
+                      "label": "High"
+                    }
+                  ]
+                },
+                "CLKPhase": {
+                  "type": "enum",
+                  "label": "Clock Phase (CPHA)",
+                  "templateInitial": "1Edge",
+                  "options": [
+                    {
+                      "value": "1Edge",
+                      "label": "1 Edge"
+                    },
+                    {
+                      "value": "2Edge",
+                      "label": "2 Edge"
+                    }
+                  ]
+                }
+              }
+            },
+            "AdvancedParameters": {
+              "label": "Advanced Parameters",
+              "parameters": {},
+              "hints": [
+                "CRC calculation and polynomial are not covered by this SPI slice; read the SDK SPI API and CRC registers before adding them."
+              ]
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      },
+      "hints": [
+        {
+          "scope": "MODE",
+          "text": "本发布只覆盖 SPI1/2 主机模式；从机、双机主从和完整多主机时序由 Agent 结合参考手册和 SDK 处理，不要凭查询结果推断。",
+          "basis": [
+            "参考手册 SPI 主机模式",
+            "SDK SPI_TwoBoards_FullDuplexMaster_Polling"
+          ]
+        },
+        {
+          "scope": "ClockParameters",
+          "text": "SCK 频率由工程 PCLK 和 BaudRatePrescaler 计算，需按实际 PCLK、SPI 模式时钟上限和从机时序复核。",
+          "basis": [
+            "参考手册 SPI 时钟控制",
+            "SDK SPI_HandleTypeDef.Init.BaudRatePrescaler"
+          ]
+        }
+      ]
+    }
+  }
+}

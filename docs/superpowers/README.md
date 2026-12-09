@@ -30,6 +30,7 @@
 | 22 | [厂商模式知识包制作技术设计](specs/2026-12-06-vendor-knowledge-production-design.md) | 厂商解析脚本、制作流程、交接契约与 F040E 试点 |
 | 23 | [厂商仓计划](plans/2026-12-07-vendor-workspace-bootstrap-plan.md) | 模板与 F040E 验收 |
 | 24 | [系列基础知识制作计划](plans/2026-12-07-vendor-series-foundation-plan.md) | 系列整表、首轮分步续跑、Viewer 复核及外设专项衔接 |
+| 25 | [PY32F040E 厂商仓试点计划（历史）](plans/2026-12-08-py32f040e-vendor-pilot-plan.md) | 历史试点；现行拆分计划见 `chip-knowledge-design-cleanup` 的 `2026-12-08-puya-vendor-repository-split.md` |
 
 ## 阅读顺序
 

@@ -1,11 +1,13 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { IpcMainInvokeEvent, WebFrameMain } from 'electron'
 import { expect, it, vi } from 'vitest'
+import { readProjectResourceGrants } from '@mcustudio/workspace-fs'
 import { registerVendorWorkspaceIpc } from '../src/vendor-workspace-ipc.js'
-import { vendorWorkspaceResource } from '../src/vendor-workspace-snapshot.js'
+import { vendorWorkspaceResource, vendorWorkspaceSkills, vendorWorkspaceSkillReferences } from '../src/vendor-workspace-snapshot.js'
 
 it('binds parent selection and the published directory to the authorized main frame', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'vendor-workspace-ipc-'))
@@ -18,8 +20,10 @@ it('binds parent selection and the published directory to the authorized main fr
     const onCreated = vi.fn()
     const requireFrame = vi.fn()
     const assertRootAllowed = vi.fn()
+    const preferenceRoot = join(directory, 'preferences')
     registerVendorWorkspaceIpc({ handle: (channel, listener) => { handlers.set(channel, listener) } }, {
       snapshotRoot: fileURLToPath(new URL(`../resources/${vendorWorkspaceResource}/`, import.meta.url)),
+      preferenceRoot,
       requireFrame, pickDirectory: async () => directory, onCreated, assertRootAllowed,
     })
     const pick = handlers.get('desktop:vendor-workspace-pick-parent')!
@@ -36,6 +40,10 @@ it('binds parent selection and the published directory to the authorized main fr
     const target = join(parentDirectory as string, 'sample')
     await expect(create(firstEvent, request)).resolves.toMatchObject({ projectRoot: target })
     expect(onCreated).toHaveBeenCalledExactlyOnceWith(first, target)
+    const grants = readProjectResourceGrants(target, preferenceRoot)
+    expect(grants).toEqual([{ path: 'AGENTS.md' }, ...[...vendorWorkspaceSkills, ...vendorWorkspaceSkillReferences].map(path => ({
+      path, sha256: createHash('sha256').update(readFileSync(join(target, path))).digest('hex'),
+    }))])
     expect(assertRootAllowed.mock.calls).toEqual([[target], [target]])
   } finally { rmSync(directory, { recursive: true, force: true }) }
 })

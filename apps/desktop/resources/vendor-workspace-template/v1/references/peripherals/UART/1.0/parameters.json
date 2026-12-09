@@ -1,0 +1,174 @@
+{
+  "ipType": "UART",
+  "profiles": {
+    "1.0": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "Mode": {
+              "label": "Mode",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "TX_RX",
+                  "label": "TX and RX",
+                  "signals": [
+                    "TX",
+                    "RX"
+                  ]
+                },
+                {
+                  "value": "TX",
+                  "label": "TX Only",
+                  "signals": [
+                    "TX"
+                  ]
+                },
+                {
+                  "value": "RX",
+                  "label": "RX Only",
+                  "signals": [
+                    "RX"
+                  ]
+                }
+              ],
+              "role": "mode",
+              "templateInitial": "disable"
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "parameters": {},
+          "groups": {
+            "BasicParameters": {
+              "label": "Basic Parameters",
+              "parameters": {
+                "BaudRate": {
+                  "label": "Baud Rate (Bits/s)",
+                  "type": "integer",
+                  "min": 245,
+                  "max": 1000000,
+                  "templateInitial": 115200
+                },
+                "StopBits": {
+                  "label": "Stop Bits",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "1",
+                      "label": "1"
+                    },
+                    {
+                      "value": "1_5_OR_2",
+                      "label": "1.5 Or 2"
+                    }
+                  ],
+                  "templateInitial": "1"
+                },
+                "WordLength": {
+                  "label": "Word Length",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "5",
+                      "label": "5 Bits"
+                    },
+                    {
+                      "value": "6",
+                      "label": "6 Bits"
+                    },
+                    {
+                      "value": "7",
+                      "label": "7 Bits"
+                    },
+                    {
+                      "value": "8",
+                      "label": "8 Bits"
+                    },
+                    {
+                      "value": "9",
+                      "label": "9 Bits"
+                    }
+                  ],
+                  "templateInitial": "8"
+                },
+                "Parity": {
+                  "label": "Parity",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "None",
+                      "label": "None"
+                    },
+                    {
+                      "value": "Even",
+                      "label": "Even"
+                    },
+                    {
+                      "value": "Odd",
+                      "label": "Odd"
+                    },
+                    {
+                      "value": "Sticky0",
+                      "label": "Sticky 0"
+                    },
+                    {
+                      "value": "Sticky1",
+                      "label": "Sticky 1"
+                    }
+                  ],
+                  "templateInitial": "None"
+                }
+              }
+            },
+            "AdvancedParameters": {
+              "label": "Advanced Parameters",
+              "parameters": {
+                "MsbFirst": {
+                  "label": "MSB First",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "Disable",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "Enable",
+                      "label": "Enable"
+                    }
+                  ],
+                  "templateInitial": "Disable"
+                }
+              }
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    }
+  }
+}

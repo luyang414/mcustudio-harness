@@ -1,0 +1,361 @@
+{
+  "ipType": "PWR",
+  "profiles": {
+    "3.0": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "Activated": {
+              "label": "Stop mode configuration",
+              "type": "boolean",
+              "templateInitial": false
+            },
+            "PVD_Enabled": {
+              "label": "PVD Enabled",
+              "type": "boolean",
+              "templateInitial": false
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "parameters": {},
+          "groups": {
+            "PVDParameter": {
+              "label": "PVD",
+              "parameters": {
+                "PVDSource": {
+                  "label": "PVD Source",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "vcc",
+                      "label": "VCC"
+                    },
+                    {
+                      "value": "pb7",
+                      "label": "PB7"
+                    }
+                  ],
+                  "templateInitial": "vcc",
+                  "appliesWhen": {
+                    "PVD_Enabled": {
+                      "eq": true
+                    }
+                  }
+                },
+                "PVDFilter": {
+                  "label": "PVD Filter",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "none",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "1clock",
+                      "label": "1 clock"
+                    },
+                    {
+                      "value": "2clock",
+                      "label": "2 clocks"
+                    },
+                    {
+                      "value": "4clock",
+                      "label": "4 clocks"
+                    },
+                    {
+                      "value": "16clock",
+                      "label": "16 clocks"
+                    },
+                    {
+                      "value": "64clock",
+                      "label": "64 clocks"
+                    },
+                    {
+                      "value": "128clock",
+                      "label": "128 clocks"
+                    },
+                    {
+                      "value": "1024clock",
+                      "label": "1024 clocks"
+                    }
+                  ],
+                  "templateInitial": "none",
+                  "appliesWhen": {
+                    "PVD_Enabled": {
+                      "eq": true
+                    }
+                  }
+                },
+                "PVDLevel": {
+                  "label": "PVD Level",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "level0",
+                      "label": "Level 0"
+                    },
+                    {
+                      "value": "level1",
+                      "label": "Level 1"
+                    },
+                    {
+                      "value": "level2",
+                      "label": "Level 2"
+                    },
+                    {
+                      "value": "level3",
+                      "label": "Level 3"
+                    },
+                    {
+                      "value": "level4",
+                      "label": "Level 4"
+                    },
+                    {
+                      "value": "level5",
+                      "label": "Level 5"
+                    },
+                    {
+                      "value": "level6",
+                      "label": "Level 6"
+                    },
+                    {
+                      "value": "level7",
+                      "label": "Level 7"
+                    }
+                  ],
+                  "templateInitial": "level0",
+                  "appliesWhen": {
+                    "PVD_Enabled": {
+                      "eq": true
+                    }
+                  }
+                },
+                "Mode": {
+                  "label": "PVD Mode",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "normal",
+                      "label": "Normal"
+                    },
+                    {
+                      "value": "it_rising",
+                      "label": "Interrupt rising"
+                    },
+                    {
+                      "value": "it_falling",
+                      "label": "Interrupt falling"
+                    },
+                    {
+                      "value": "it_rising_falling",
+                      "label": "Interrupt rising/falling"
+                    },
+                    {
+                      "value": "event_rising",
+                      "label": "Event rising"
+                    },
+                    {
+                      "value": "event_falling",
+                      "label": "Event falling"
+                    },
+                    {
+                      "value": "event_rising_falling",
+                      "label": "Event rising/falling"
+                    }
+                  ],
+                  "role": "mode",
+                  "templateInitial": "normal",
+                  "appliesWhen": {
+                    "PVD_Enabled": {
+                      "eq": true
+                    }
+                  }
+                }
+              }
+            },
+            "StopMode": {
+              "label": "Stop Mode",
+              "parameters": {
+                "LPVoltSelection": {
+                  "label": "Low-power regulator voltage",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "scale1",
+                      "label": "Scale 1"
+                    },
+                    {
+                      "value": "scale2",
+                      "label": "Scale 2"
+                    }
+                  ],
+                  "templateInitial": "scale1",
+                  "appliesWhen": {
+                    "Activated": {
+                      "eq": true
+                    }
+                  }
+                },
+                "RegulatorSwitchDelay": {
+                  "label": "Regulator switch delay",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "delay2us",
+                      "label": "2 us"
+                    },
+                    {
+                      "value": "delay3us",
+                      "label": "3 us"
+                    },
+                    {
+                      "value": "delay4us",
+                      "label": "4 us"
+                    },
+                    {
+                      "value": "delay5us",
+                      "label": "5 us"
+                    }
+                  ],
+                  "templateInitial": "delay2us",
+                  "appliesWhen": {
+                    "Activated": {
+                      "eq": true
+                    }
+                  }
+                },
+                "WakeUpHsiEnableTime": {
+                  "label": "HSI enable timing",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "after_mr",
+                      "label": "After main regulator ready"
+                    },
+                    {
+                      "value": "immediate",
+                      "label": "Immediately"
+                    }
+                  ],
+                  "templateInitial": "after_mr",
+                  "appliesWhen": {
+                    "Activated": {
+                      "eq": true
+                    }
+                  }
+                },
+                "SramRetentionVolt": {
+                  "label": "SRAM retention voltage",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "0p9",
+                      "label": "0.9 V"
+                    },
+                    {
+                      "value": "vos",
+                      "label": "VOS"
+                    }
+                  ],
+                  "templateInitial": "0p9",
+                  "appliesWhen": {
+                    "Activated": {
+                      "eq": true
+                    }
+                  }
+                },
+                "FlashDelay": {
+                  "label": "Flash wake-up delay",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "delay0us",
+                      "label": "0 us"
+                    },
+                    {
+                      "value": "delay2us",
+                      "label": "2 us"
+                    },
+                    {
+                      "value": "delay3us",
+                      "label": "3 us"
+                    },
+                    {
+                      "value": "delay5us",
+                      "label": "5 us"
+                    }
+                  ],
+                  "templateInitial": "delay5us",
+                  "appliesWhen": {
+                    "Activated": {
+                      "eq": true
+                    }
+                  }
+                }
+              }
+            },
+            "Bias": {
+              "label": "Main regulator bias current",
+              "parameters": {
+                "BiasCurrentSource": {
+                  "label": "Bias current source",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "factory",
+                      "label": "Factory bytes"
+                    },
+                    {
+                      "value": "bias_cr",
+                      "label": "BIAS_CR"
+                    }
+                  ],
+                  "templateInitial": "factory",
+                  "appliesWhen": {
+                    "Activated": {
+                      "eq": true
+                    }
+                  }
+                },
+                "BiasCurrentValue": {
+                  "label": "BIAS_CR value",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 65535,
+                  "templateInitial": 0,
+                  "appliesWhen": {
+                    "Activated": {
+                      "eq": true
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    }
+  }
+}

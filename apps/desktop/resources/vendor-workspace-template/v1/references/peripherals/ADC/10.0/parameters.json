@@ -1,0 +1,246 @@
+{
+  "ipType": "ADC",
+  "profiles": {
+    "10.0": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "IN0": {
+              "label": "IN0",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "IN0"
+              ]
+            },
+            "IN1": {
+              "label": "IN1",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "IN1"
+              ]
+            },
+            "IN2": {
+              "label": "IN2",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "IN2"
+              ]
+            },
+            "IN3": {
+              "label": "IN3",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "IN3"
+              ]
+            },
+            "IN4": {
+              "label": "IN4",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "IN4"
+              ]
+            },
+            "IN5": {
+              "label": "IN5",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "IN5"
+              ]
+            },
+            "IN6": {
+              "label": "IN6",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "IN6"
+              ]
+            },
+            "IN7": {
+              "label": "IN7",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "IN7"
+              ]
+            },
+            "IN8": {
+              "label": "IN8",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "IN8"
+              ]
+            },
+            "IN9": {
+              "label": "IN9",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "IN9"
+              ]
+            },
+            "IN10": {
+              "label": "IN10",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "IN10"
+              ]
+            },
+            "IN11": {
+              "label": "IN11",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "IN11"
+              ]
+            },
+            "IN12": {
+              "label": "IN12",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "IN12"
+              ]
+            },
+            "IN13": {
+              "label": "IN13",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "IN13"
+              ]
+            },
+            "IN_TS": {
+              "label": "Temperature Sensor Channel",
+              "type": "boolean",
+              "templateInitial": false
+            },
+            "IN_VREFINT": {
+              "label": "Vrefint Channel",
+              "type": "boolean",
+              "templateInitial": false
+            },
+            "IN_VCCA": {
+              "label": "VCCA/3 Channel",
+              "type": "boolean",
+              "templateInitial": false
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "parameters": {},
+          "groups": {
+            "ADCSettings": {
+              "label": "ADC Settings",
+              "parameters": {},
+              "groups": {
+                "RegularRank1": {
+                  "label": "Rank 1",
+                  "parameters": {}
+                },
+                "RegularRank2": {
+                  "label": "Rank 2",
+                  "parameters": {}
+                },
+                "RegularRank3": {
+                  "label": "Rank 3",
+                  "parameters": {}
+                },
+                "RegularRank4": {
+                  "label": "Rank 4",
+                  "parameters": {}
+                },
+                "RegularRank5": {
+                  "label": "Rank 5",
+                  "parameters": {}
+                },
+                "RegularRank6": {
+                  "label": "Rank 6",
+                  "parameters": {}
+                },
+                "RegularRank7": {
+                  "label": "Rank 7",
+                  "parameters": {}
+                },
+                "RegularRank8": {
+                  "label": "Rank 8",
+                  "parameters": {}
+                },
+                "RegularRank9": {
+                  "label": "Rank 9",
+                  "parameters": {}
+                },
+                "RegularRank10": {
+                  "label": "Rank 10",
+                  "parameters": {}
+                },
+                "RegularRank11": {
+                  "label": "Rank 11",
+                  "parameters": {}
+                },
+                "RegularRank12": {
+                  "label": "Rank 12",
+                  "parameters": {}
+                },
+                "RegularRank13": {
+                  "label": "Rank 13",
+                  "parameters": {}
+                },
+                "RegularRank14": {
+                  "label": "Rank 14",
+                  "parameters": {}
+                }
+              }
+            },
+            "WatchDog": {
+              "label": "ADC WatchDog",
+              "parameters": {}
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    }
+  }
+}

@@ -3,26 +3,47 @@ import { spawnSync } from 'node:child_process'
 import { mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { loadSeries, seriesArgs } from '../build/series.mjs'
-import { registeredRequest } from './registration.mjs'
-import { resultFormat } from './request.mjs'
-import { sha256 } from './sources.mjs'
+import { registeredRequest, registeredSeriesRequest } from './registration.mjs'
+import { resultFormat, seriesResultFormat } from './request.mjs'
+import { coverageSignatureName, verifyMaintainerSignature } from './review-signature.mjs'
+import { verifySeriesCoverage } from './series-coverage.mjs'
+import { sha256, verifySource } from './sources.mjs'
 
 function prepare() {
-  const flags = seriesArgs(Object.fromEntries(
-    ['part', 'package', 'task', 'sources-root', 'run-dir'].map(key => [key, { type: 'string' }])
-  ))
-  const { module, moduleRoot } = loadSeries(flags.series)
+  const flags = seriesArgs({ ...Object.fromEntries(
+    ['scope', 'part', 'package', 'task', 'sources-root', 'run-dir', 'coverage-confirmation', 'coverage-signature'].map(key => [key, { type: 'string' }])
+  ), preview: { type: 'boolean' } })
   const { task: taskId, part, package: packageName } = flags
-  assert.ok(taskId && part && packageName && flags['sources-root'] && flags['run-dir'],
-    '需要 --part、--package、--task、--sources-root 和 --run-dir')
-  const { vendor, request } = registeredRequest(module, moduleRoot, part, packageName, taskId)
-  const parserName = module.production.parseEntry
-  assert.match(parserName, /^scripts\/[a-z0-9-]+\.mjs$/, '系列解析入口无效')
+  const scope = flags.scope
+  const { module, moduleRoot } = loadSeries(flags.series, scope)
+  const confirmation = flags['coverage-confirmation']
+  const signatureFile = flags['coverage-signature']
+  assert.ok(scope === undefined || ['series', 'peripheral'].includes(scope), '--scope 只接受 series 或 peripheral')
+  const seriesScope = scope === 'series'
+  if (seriesScope) {
+    assert.ok(confirmation, '--scope series 需要 --coverage-confirmation <确认记录>')
+    assert.ok([taskId, part, packageName].every(value => value === undefined), '--scope series 不能与 --part、--package 或 --task 混用')
+    assert.ok(Boolean(signatureFile) !== Boolean(flags.preview), '--scope series 需要 --coverage-signature，或者显式使用 --preview')
+  } else {
+    assert.ok(confirmation === undefined && signatureFile === undefined && !flags.preview, '覆盖确认和预览仅用于 --scope series')
+    assert.ok(taskId && part && packageName, '需要 --part、--package 和 --task')
+  }
+  assert.ok(flags['sources-root'] && flags['run-dir'], '需要 --sources-root 和 --run-dir')
+  const parserName = seriesScope ? module.production?.seriesParseEntry : module.production?.parseEntry
+  assert.match(parserName ?? '', /^scripts\/[a-z0-9-]+\.mjs$/, '系列解析入口无效')
+  const confirmationBytes = seriesScope ? readFileSync(resolve(confirmation)) : undefined
+  const signature = signatureFile === undefined ? undefined : readFileSync(resolve(signatureFile))
+  if (signature !== undefined) verifyMaintainerSignature(confirmationBytes, signature)
+  const seriesInputs = seriesScope ? registeredSeriesRequest(module, moduleRoot, confirmationBytes) : undefined
+  const { vendor, request } = seriesInputs ?? registeredRequest(module, moduleRoot, part, packageName, taskId)
   const parser = join(moduleRoot, parserName)
   assert.equal(realpathSync(parser), parser, '解析入口应位于登记的系列目录')
   const sourcesRoot = resolve(flags['sources-root'])
   const run = resolve(flags['run-dir'])
+  if (seriesInputs) for (const source of request.sources) verifySource(sourcesRoot, source)
   mkdirSync(run)
+  if (seriesScope) writeFileSync(join(run, 'coverage-confirmation.json'), confirmationBytes)
+  if (signature !== undefined) writeFileSync(join(run, coverageSignatureName), signature)
   const requestFile = join(run, 'parse-request.json')
   const pendingResult = join(run, 'parse-result.pending.json')
   const requestBytes = Buffer.from(JSON.stringify(request, null, 2) + '\n')
@@ -44,12 +65,18 @@ function prepare() {
     assert.equal(parsed.status, 0, receipt.parser.stderr?.trim() || '系列解析失败')
     const resultBytes = readFileSync(pendingResult)
     const result = JSON.parse(resultBytes)
-    assert.equal(result.format, resultFormat, '解析结果格式不符')
+    assert.equal(result.format, seriesScope ? seriesResultFormat : resultFormat, '解析结果格式不符')
     assert.deepEqual(result.target, request.target, '解析结果目标不符')
     assert.equal(result.requestDigest, requestDigest, '解析结果 requestDigest 不符')
     const { dependencies, sourceDigests } = JSON.parse(parsed.stdout)
     const registeredDigests = Object.fromEntries(request.sources.map(source => [source.id, source.digest ?? 'sha256:' + source.sha256]))
     assert.deepEqual(sourceDigests, registeredDigests, '解析回执的资料摘要与请求不符')
+    if (seriesInputs !== undefined) {
+      for (const source of request.sources) verifySource(sourcesRoot, source)
+      assert.ok(result.coverage, '系列解析结果缺少 coverage')
+      verifySeriesCoverage({ target: request.target, baselineBytes: seriesInputs.baselineBytes, planBytes: seriesInputs.planBytes,
+        sourceIds: request.sources.map(({ id }) => id), result: result.coverage })
+    }
     receipt.dependencies = dependencies
     receipt.sourceDigests = sourceDigests
     receipt.resultDigest = sha256(resultBytes)

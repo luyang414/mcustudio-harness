@@ -1,0 +1,123 @@
+{
+  "ipType": "DAO",
+  "version": "1.0",
+  "sources": [
+    {
+      "path": "v3/ips/DAO/ui/1.0.cjs",
+      "sha256": "bfc08c58f0c173a587b418d27b86dea083aee24f589ad4f3ee1c30c2efd8a5a3"
+    }
+  ],
+  "gaps": [
+    {
+      "profile": "1.0",
+      "field": "Parameter.Output.LO.LO_PwmModulator",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "Mercury",
+          "Titanium"
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Output.LO.LO_SSC_Mode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Off",
+          "SSC1",
+          "SSC2",
+          "SSC3",
+          "SSC4",
+          "SSC5"
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Output.LO.LO_PositiveStucking",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Output.LO.LO_NegativeStucking",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Output.BO.BO_PwmModulator",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "Titanium",
+          "Mercury"
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Output.BO.BO_SSC_Mode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "Off",
+          "SSC1",
+          "SSC2",
+          "SSC3",
+          "SSC4",
+          "SSC5"
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Output.BO.BO_PositiveStucking",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Output.BO.BO_NegativeStucking",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    }
+  ],
+  "differences": {
+    "added": [],
+    "removed": [],
+    "changed": []
+  }
+}

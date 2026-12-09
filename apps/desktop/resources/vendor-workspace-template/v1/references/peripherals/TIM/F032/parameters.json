@@ -1,0 +1,814 @@
+{
+  "ipType": "TIM",
+  "profiles": {
+    "F032/advanced_tim1_8": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "OnePulseMode": {
+              "label": "One Pulse Mode",
+              "type": "boolean",
+              "templateInitial": false
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "parameters": {},
+          "groups": {
+            "CounterSettings": {
+              "label": "Counter Settings",
+              "parameters": {
+                "Prescaler": {
+                  "label": "Prescaler (PSC - 16 bits value)",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 65535,
+                  "templateInitial": 0
+                },
+                "CounterMode": {
+                  "label": "Counter Mode",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "up",
+                      "label": "Up"
+                    },
+                    {
+                      "value": "down",
+                      "label": "Down"
+                    },
+                    {
+                      "value": "center1",
+                      "label": "Center Aligned mode 1"
+                    },
+                    {
+                      "value": "center2",
+                      "label": "Center Aligned mode 2"
+                    },
+                    {
+                      "value": "center3",
+                      "label": "Center Aligned mode 3"
+                    }
+                  ],
+                  "templateInitial": "up"
+                },
+                "CounterPeriod": {
+                  "label": "Counter Period (AutoReload Register - 16 bits value)",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 65535,
+                  "templateInitial": 65535
+                },
+                "InternalClockDivision": {
+                  "label": "Internal Clock Division(CKD)",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "div1",
+                      "label": "No Division"
+                    },
+                    {
+                      "value": "div2",
+                      "label": "Division by 2"
+                    },
+                    {
+                      "value": "div4",
+                      "label": "Division by 4"
+                    }
+                  ],
+                  "templateInitial": "div1"
+                },
+                "RepetitionCounter": {
+                  "label": "Repetition Counter (RCR - 8 bits value)",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 255,
+                  "templateInitial": 0
+                },
+                "AutoReloadPreload": {
+                  "label": "Auto-reload preload",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "disable",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "enable",
+                      "label": "Enable"
+                    }
+                  ],
+                  "templateInitial": "disable"
+                }
+              }
+            },
+            "TriggerOutput": {
+              "label": "Trigger Output (TGRO) Parameters",
+              "parameters": {}
+            },
+            "Trigger": {
+              "label": "Trigger",
+              "parameters": {}
+            },
+            "ETRRemapConfig": {
+              "label": "ETR remap capabilities",
+              "parameters": {}
+            },
+            "Clock": {
+              "label": "Clock",
+              "parameters": {}
+            },
+            "BreakStateConfig": {
+              "label": "Break And Dead Time management - BRK Configuration",
+              "parameters": {},
+              "groups": {
+                "BreakSourceConfiguration": {
+                  "label": "Break Sources Configuration",
+                  "parameters": {}
+                }
+              }
+            },
+            "BreakOutputConfig": {
+              "label": "Break And Dead Time management - Output Configuration",
+              "parameters": {}
+            },
+            "ClearInput": {
+              "label": "Clear Input",
+              "parameters": {}
+            },
+            "Encoder": {
+              "label": "Encoder",
+              "parameters": {}
+            },
+            "PWMInputCH1": {
+              "label": "PWM Input CH1",
+              "parameters": {}
+            },
+            "PWMInputCH2": {
+              "label": "PWM Input CH2",
+              "parameters": {}
+            },
+            "HallSensor": {
+              "label": "Hall Sensor",
+              "parameters": {}
+            },
+            "Channel1_Dynamic": {
+              "parameters": {}
+            },
+            "Channel2_Dynamic": {
+              "parameters": {}
+            },
+            "Channel3_Dynamic": {
+              "parameters": {}
+            },
+            "Channel4_Dynamic": {
+              "parameters": {}
+            },
+            "Channel5_Dynamic": {
+              "parameters": {}
+            },
+            "Channel6_Dynamic": {
+              "parameters": {}
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    },
+    "F032/general_tim14": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "Activated": {
+              "label": "Activated",
+              "type": "boolean",
+              "templateInitial": false
+            },
+            "OnePulseMode": {
+              "label": "One Pulse Mode",
+              "type": "boolean",
+              "templateInitial": false,
+              "appliesWhen": {
+                "Activated": {
+                  "eq": true
+                }
+              }
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "parameters": {},
+          "groups": {
+            "CounterSettings": {
+              "label": "Counter Settings",
+              "parameters": {
+                "Prescaler": {
+                  "label": "Prescaler (PSC - 16 bits value)",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 65535,
+                  "templateInitial": 0
+                },
+                "CounterMode": {
+                  "label": "Counter Mode",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "up",
+                      "label": "Up"
+                    }
+                  ],
+                  "templateInitial": "up"
+                },
+                "CounterPeriod": {
+                  "label": "Counter Period (AutoReload Register - 16 bits value)",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 65535,
+                  "templateInitial": 65535
+                },
+                "InternalClockDivision": {
+                  "label": "Internal Clock Division(CKD)",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "div1",
+                      "label": "No Division"
+                    },
+                    {
+                      "value": "div2",
+                      "label": "Division by 2"
+                    },
+                    {
+                      "value": "div4",
+                      "label": "Division by 4"
+                    }
+                  ],
+                  "templateInitial": "div1"
+                },
+                "AutoReloadPreload": {
+                  "label": "Auto-reload preload",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "disable",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "enable",
+                      "label": "Enable"
+                    }
+                  ],
+                  "templateInitial": "disable"
+                }
+              }
+            },
+            "Channel1_Dynamic": {
+              "parameters": {}
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    },
+    "F032/general_tim15": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "OnePulseMode": {
+              "label": "One Pulse Mode",
+              "type": "boolean",
+              "templateInitial": false
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "parameters": {},
+          "groups": {
+            "CounterSettings": {
+              "label": "Counter Settings",
+              "parameters": {
+                "Prescaler": {
+                  "label": "Prescaler (PSC - 16 bits value)",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 65535,
+                  "templateInitial": 0
+                },
+                "CounterMode": {
+                  "label": "Counter Mode",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "up",
+                      "label": "Up"
+                    },
+                    {
+                      "value": "down",
+                      "label": "Down"
+                    },
+                    {
+                      "value": "center1",
+                      "label": "Center Aligned mode 1"
+                    },
+                    {
+                      "value": "center2",
+                      "label": "Center Aligned mode 2"
+                    },
+                    {
+                      "value": "center3",
+                      "label": "Center Aligned mode 3"
+                    }
+                  ],
+                  "templateInitial": "up"
+                },
+                "CounterPeriod": {
+                  "label": "Counter Period (AutoReload Register - 16 bits value)",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 65535,
+                  "templateInitial": 65535
+                },
+                "InternalClockDivision": {
+                  "label": "Internal Clock Division(CKD)",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "div1",
+                      "label": "No Division"
+                    },
+                    {
+                      "value": "div2",
+                      "label": "Division by 2"
+                    },
+                    {
+                      "value": "div4",
+                      "label": "Division by 4"
+                    }
+                  ],
+                  "templateInitial": "div1"
+                },
+                "RepetitionCounter": {
+                  "label": "Repetition Counter (RCR - 8 bits value)",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 255,
+                  "templateInitial": 0
+                },
+                "AutoReloadPreload": {
+                  "label": "Auto-reload preload",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "disable",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "enable",
+                      "label": "Enable"
+                    }
+                  ],
+                  "templateInitial": "disable"
+                }
+              }
+            },
+            "TriggerOutput": {
+              "label": "Trigger Output (TGRO) Parameters",
+              "parameters": {}
+            },
+            "Trigger": {
+              "label": "Trigger",
+              "parameters": {}
+            },
+            "BreakStateConfig": {
+              "label": "Break And Dead Time management - BRK Configuration",
+              "parameters": {},
+              "groups": {
+                "BreakSourceConfiguration": {
+                  "label": "Break Sources Configuration",
+                  "parameters": {}
+                }
+              }
+            },
+            "BreakOutputConfig": {
+              "label": "Break And Dead Time management - Output Configuration",
+              "parameters": {}
+            },
+            "Encoder": {
+              "label": "Encoder",
+              "parameters": {}
+            },
+            "PWMInputCH1": {
+              "label": "PWM Input CH1",
+              "parameters": {}
+            },
+            "PWMInputCH2": {
+              "label": "PWM Input CH2",
+              "parameters": {}
+            },
+            "HallSensor": {
+              "label": "Hall Sensor",
+              "parameters": {}
+            },
+            "Channel1_Dynamic": {
+              "parameters": {}
+            },
+            "Channel2_Dynamic": {
+              "parameters": {}
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    },
+    "F032/general_tim16_17": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "Activated": {
+              "label": "Activated",
+              "type": "boolean",
+              "templateInitial": false
+            },
+            "OnePulseMode": {
+              "label": "One Pulse Mode",
+              "type": "boolean",
+              "templateInitial": false,
+              "appliesWhen": {
+                "Activated": {
+                  "notIn": [
+                    false
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "parameters": {},
+          "groups": {
+            "CounterSettings": {
+              "label": "Counter Settings",
+              "parameters": {
+                "Prescaler": {
+                  "label": "Prescaler (PSC - 16 bits value)",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 65535,
+                  "templateInitial": 0
+                },
+                "CounterMode": {
+                  "label": "Counter Mode",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "up",
+                      "label": "Up"
+                    },
+                    {
+                      "value": "down",
+                      "label": "Down"
+                    },
+                    {
+                      "value": "center1",
+                      "label": "Center Aligned mode 1"
+                    },
+                    {
+                      "value": "center2",
+                      "label": "Center Aligned mode 2"
+                    },
+                    {
+                      "value": "center3",
+                      "label": "Center Aligned mode 3"
+                    }
+                  ],
+                  "templateInitial": "up"
+                },
+                "CounterPeriod": {
+                  "label": "Counter Period (AutoReload Register - 16 bits value)",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 65535,
+                  "templateInitial": 65535
+                },
+                "InternalClockDivision": {
+                  "label": "Internal Clock Division(CKD)",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "div1",
+                      "label": "No Division"
+                    },
+                    {
+                      "value": "div2",
+                      "label": "Division by 2"
+                    },
+                    {
+                      "value": "div4",
+                      "label": "Division by 4"
+                    }
+                  ],
+                  "templateInitial": "div1"
+                },
+                "RepetitionCounter": {
+                  "label": "Repetition Counter (RCR - 8 bits value)",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 255,
+                  "templateInitial": 0
+                },
+                "AutoReloadPreload": {
+                  "label": "Auto-reload preload",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "disable",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "enable",
+                      "label": "Enable"
+                    }
+                  ],
+                  "templateInitial": "disable"
+                }
+              }
+            },
+            "BreakStateConfig": {
+              "label": "Break And Dead Time management - BRK Configuration",
+              "parameters": {},
+              "groups": {
+                "BreakSourceConfiguration": {
+                  "label": "Break Sources Configuration",
+                  "parameters": {}
+                }
+              }
+            },
+            "BreakOutputConfig": {
+              "label": "Break And Dead Time management - Output Configuration",
+              "parameters": {}
+            },
+            "Channel1_Dynamic": {
+              "parameters": {}
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    },
+    "F032/general_tim2_3": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "OnePulseMode": {
+              "label": "One Pulse Mode",
+              "type": "boolean",
+              "templateInitial": false
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "parameters": {},
+          "groups": {
+            "CounterSettings": {
+              "label": "Counter Settings",
+              "parameters": {
+                "Prescaler": {
+                  "label": "Prescaler (PSC - 16 bits value)",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 65535,
+                  "templateInitial": 0
+                },
+                "CounterMode": {
+                  "label": "Counter Mode",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "up",
+                      "label": "Up"
+                    },
+                    {
+                      "value": "down",
+                      "label": "Down"
+                    },
+                    {
+                      "value": "center1",
+                      "label": "Center Aligned mode 1"
+                    },
+                    {
+                      "value": "center2",
+                      "label": "Center Aligned mode 2"
+                    },
+                    {
+                      "value": "center3",
+                      "label": "Center Aligned mode 3"
+                    }
+                  ],
+                  "templateInitial": "up"
+                },
+                "CounterPeriod": {
+                  "label": "Counter Period (AutoReload Register)",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 65535,
+                  "templateInitial": 65535
+                },
+                "InternalClockDivision": {
+                  "label": "Internal Clock Division(CKD)",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "div1",
+                      "label": "No Division"
+                    },
+                    {
+                      "value": "div2",
+                      "label": "Division by 2"
+                    },
+                    {
+                      "value": "div4",
+                      "label": "Division by 4"
+                    }
+                  ],
+                  "templateInitial": "div1"
+                },
+                "RepetitionCounter": {
+                  "label": "Repetition Counter (RCR - 8 bits value)",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 255,
+                  "templateInitial": 0
+                },
+                "AutoReloadPreload": {
+                  "label": "Auto-reload preload",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "disable",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "enable",
+                      "label": "Enable"
+                    }
+                  ],
+                  "templateInitial": "disable"
+                }
+              }
+            },
+            "ClearInput": {
+              "label": "Clear Input",
+              "parameters": {}
+            },
+            "TriggerOutput": {
+              "label": "Trigger Output (TGRO) Parameters",
+              "parameters": {}
+            },
+            "Trigger": {
+              "label": "Trigger",
+              "parameters": {}
+            },
+            "ETRRemapConfig": {
+              "label": "ETR remap capabilities",
+              "parameters": {}
+            },
+            "Clock": {
+              "label": "Clock",
+              "parameters": {}
+            },
+            "Encoder": {
+              "label": "Encoder",
+              "parameters": {}
+            },
+            "PWMInputCH1": {
+              "label": "PWM Input CH1",
+              "parameters": {}
+            },
+            "PWMInputCH2": {
+              "label": "PWM Input CH2",
+              "parameters": {}
+            },
+            "HallSensor": {
+              "label": "Hall Sensor",
+              "parameters": {}
+            },
+            "Channel1_Dynamic": {
+              "parameters": {}
+            },
+            "Channel2_Dynamic": {
+              "parameters": {}
+            },
+            "Channel3_Dynamic": {
+              "parameters": {}
+            },
+            "Channel4_Dynamic": {
+              "parameters": {}
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    }
+  }
+}

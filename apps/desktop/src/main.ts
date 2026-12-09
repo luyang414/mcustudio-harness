@@ -2331,6 +2331,7 @@ if (!gotLock) {
     })
     registerVendorWorkspaceIpc(ipcMain, {
       snapshotRoot: join(app.isPackaged ? process.resourcesPath : join(here, '..', 'resources'), vendorWorkspaceResource),
+      preferenceRoot: appPaths.home,
       requireFrame(event) {
         requireKnowledgeLibraryFrame(event)
         if (process.env.MCU_SANDBOX_MODE === 'read-only') throw new Error('当前为只读模式，不能创建厂商仓。')

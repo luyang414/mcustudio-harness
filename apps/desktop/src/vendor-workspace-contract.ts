@@ -13,6 +13,7 @@ export interface VendorWorkspaceReceipt {
   }
   readonly git: { readonly status: 'initialized' } | { readonly status: 'unavailable' | 'failed'; readonly message: string }
   readonly cleanupWarning?: string
+  readonly guidanceWarning?: string
 }
 
 export interface VendorWorkspaceApi {

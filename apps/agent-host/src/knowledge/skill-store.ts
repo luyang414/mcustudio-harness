@@ -252,7 +252,8 @@ function validateManifest(manifest: KnowledgeSkillManifest): KnowledgeSkillManif
       fail('target_invalid', 'target.part is required')
     }
   }
-  if (!nonEmptyUniqueTexts(manifest.capabilities) || manifest.capabilities.some(value => !/^[a-z][a-z0-9_-]*$/u.test(value))) {
+  const isSeriesFoundation = manifest.domain === 'mcu' && target['kind'] === 'mcu-series' && manifest.capabilities.length === 0
+  if (!isSeriesFoundation && (!nonEmptyUniqueTexts(manifest.capabilities) || manifest.capabilities.some(value => !/^[a-z][a-z0-9_-]*$/u.test(value)))) {
     fail('capabilities_invalid', 'capabilities must contain unique lowercase identifiers')
   }
   if (typeof manifest.license !== 'string' || manifest.license.trim() === '') fail('license_missing', 'license is required')
@@ -294,6 +295,9 @@ function inspectDirectory(directory: string): KnowledgeSkillInspection {
     fail('source_invalid', error instanceof Error ? error.message : String(error))
   }
   const checked = validateManifest(inspection.manifest)
+  if (checked.capabilities.length === 0 && inspection.coverage?.items.length !== 0) {
+    fail('coverage_invalid', 'MCU series with empty capabilities requires coverage.json with empty items')
+  }
   const queryEntry = checked.query?.entry
   const queryFile = queryEntry === undefined ? undefined : checked.files.find(file => file.path === queryEntry)
   const generatorEntry = checked.generator?.entry

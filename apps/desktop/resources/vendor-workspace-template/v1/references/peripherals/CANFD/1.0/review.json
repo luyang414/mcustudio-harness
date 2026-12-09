@@ -1,0 +1,233 @@
+{
+  "ipType": "CANFD",
+  "version": "1.0",
+  "sources": [
+    {
+      "path": "v3/ips/CANFD/ui/1.0.cjs",
+      "sha256": "c18e4ab77b9a93c1ef4fae5513e26f357736a5f1852240c50071bd97053a063c"
+    }
+  ],
+  "gaps": [
+    {
+      "profile": "1.0",
+      "field": "Parameter.Filter.Filter0.Filter0_FilterID",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "input",
+        "min": "0"
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Filter.Filter0.Filter0_MaskID",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "input",
+        "min": "0"
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Filter.Filter1.Filter1_FilterID",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "input",
+        "min": "0"
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Filter.Filter1.Filter1_MaskID",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "input",
+        "min": "0"
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Filter.Filter2.Filter2_FilterID",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "input",
+        "min": "0"
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Filter.Filter2.Filter2_MaskID",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "input",
+        "min": "0"
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Filter.Filter3.Filter3_FilterID",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "input",
+        "min": "0"
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Filter.Filter3.Filter3_MaskID",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "input",
+        "min": "0"
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Filter.Filter4.Filter4_FilterID",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "input",
+        "min": "0"
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Filter.Filter4.Filter4_MaskID",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "input",
+        "min": "0"
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Filter.Filter5.Filter5_FilterID",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "input",
+        "min": "0"
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Filter.Filter5.Filter5_MaskID",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "input",
+        "min": "0"
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Filter.Filter6.Filter6_FilterID",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "input",
+        "min": "0"
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Filter.Filter6.Filter6_MaskID",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "input",
+        "min": "0"
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Filter.Filter7.Filter7_FilterID",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "input",
+        "min": "0"
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Filter.Filter7.Filter7_MaskID",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "input",
+        "min": "0"
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Filter.Filter8.Filter8_FilterID",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "input",
+        "min": "0"
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Filter.Filter8.Filter8_MaskID",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "input",
+        "min": "0"
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Filter.Filter9.Filter9_FilterID",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "input",
+        "min": "0"
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Filter.Filter9.Filter9_MaskID",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "input",
+        "min": "0"
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Filter.Filter10.Filter10_FilterID",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "input",
+        "min": "0"
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Filter.Filter10.Filter10_MaskID",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "input",
+        "min": "0"
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Filter.Filter11.Filter11_FilterID",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "input",
+        "min": "0"
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.Filter.Filter11.Filter11_MaskID",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "input",
+        "min": "0"
+      }
+    }
+  ],
+  "differences": {
+    "added": [],
+    "removed": [],
+    "changed": []
+  }
+}

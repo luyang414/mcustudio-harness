@@ -1,0 +1,1594 @@
+{
+  "ipType": "EPWM",
+  "version": "2.0",
+  "sources": [
+    {
+      "path": "v3/ips/EPWM/ui/2.0.cjs",
+      "sha256": "ec8e7b3a5ce7c6a020b83d2a6d7aaec138e09cce0fa0f599c83c2c8a20cbc0e4"
+    }
+  ],
+  "gaps": [
+    {
+      "profile": "2.0",
+      "field": "MODE.TripSource1",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "select",
+        "options": []
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "MODE.TripSource2",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "select",
+        "options": []
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "MODE.TripSource3",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "select",
+        "options": []
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "MODE.XBarSource4",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "select",
+        "options": []
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "MODE.SyncSource1",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "select",
+        "options": []
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "MODE.SyncSource2",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "select",
+        "options": []
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "MODE.XBarSource7",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "select",
+        "options": []
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "MODE.XBarSource8",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "select",
+        "options": []
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "MODE.XBarSource9",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "select",
+        "options": []
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "MODE.XBarSource10",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "select",
+        "options": []
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "MODE.XBarSource11",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "select",
+        "options": []
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "MODE.XBarSource12",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "select",
+        "options": []
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "MODE.XBarSource13",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "select",
+        "options": []
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "MODE.XBarSource14",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "select",
+        "options": []
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.TimeBase.TBPRDLinkEpwmx",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select"
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.CounterCompare.CMPLinkEpwmx",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "select",
+        "appliesWhen": {
+          "CMPLinkEnable": {
+            "eq": true
+          }
+        }
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.ActionQualifier.AQMode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "preset",
+          "custom"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.ActionQualifier.ChannelA.A_CounterEvents.A_OnZero",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "no_change",
+          "low",
+          "high",
+          "toggle"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.ActionQualifier.ChannelA.A_CounterEvents.A_OnPeriod",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "no_change",
+          "low",
+          "high",
+          "toggle"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.ActionQualifier.ChannelA.A_CompareEvents.A_OnUpCMPA",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "no_change",
+          "low",
+          "high",
+          "toggle"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.ActionQualifier.ChannelA.A_CompareEvents.A_OnDownCMPA",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "no_change",
+          "low",
+          "high",
+          "toggle"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.ActionQualifier.ChannelA.A_CompareEvents.A_OnUpCMPB",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "no_change",
+          "low",
+          "high",
+          "toggle"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.ActionQualifier.ChannelA.A_CompareEvents.A_OnDownCMPB",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "no_change",
+          "low",
+          "high",
+          "toggle"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.ActionQualifier.ChannelA.A_SoftwareForce.A_OnSoftware",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "no_change",
+          "low",
+          "high",
+          "toggle"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.ActionQualifier.ChannelA.A_SoftwareForce.A_SoftwareForceTrigger",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "checkbox"
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.ActionQualifier.ChannelA.A_T1T2Events.A_OnT1CountUp",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "no_change",
+          "low",
+          "high",
+          "toggle"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.ActionQualifier.ChannelA.A_T1T2Events.A_OnT1CountDown",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "no_change",
+          "low",
+          "high",
+          "toggle"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.ActionQualifier.ChannelA.A_T1T2Events.A_OnT2CountUp",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "no_change",
+          "low",
+          "high",
+          "toggle"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.ActionQualifier.ChannelA.A_T1T2Events.A_OnT2CountDown",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "no_change",
+          "low",
+          "high",
+          "toggle"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.ActionQualifier.ChannelA.A_ContinuousSoftware.A_OnContinousSoftware",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "no_change",
+          "low",
+          "high",
+          "toggle"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.ActionQualifier.ChannelB.B_CounterEvents.B_OnZero",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "no_change",
+          "low",
+          "high",
+          "toggle"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.ActionQualifier.ChannelB.B_CounterEvents.B_OnPeriod",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "no_change",
+          "low",
+          "high",
+          "toggle"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.ActionQualifier.ChannelB.B_CompareEvents.B_OnUpCMPA",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "no_change",
+          "low",
+          "high",
+          "toggle"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.ActionQualifier.ChannelB.B_CompareEvents.B_OnDownCMPA",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "no_change",
+          "low",
+          "high",
+          "toggle"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.ActionQualifier.ChannelB.B_CompareEvents.B_OnUpCMPB",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "no_change",
+          "low",
+          "high",
+          "toggle"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.ActionQualifier.ChannelB.B_CompareEvents.B_OnDownCMPB",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "no_change",
+          "low",
+          "high",
+          "toggle"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.ActionQualifier.ChannelB.B_SoftwareForce.B_OnSoftware",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "no_change",
+          "low",
+          "high",
+          "toggle"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.ActionQualifier.ChannelB.B_SoftwareForce.B_SoftwareForceTrigger",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "checkbox"
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.ActionQualifier.ChannelB.B_T1T2Events.B_OnT1CountUp",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "no_change",
+          "low",
+          "high",
+          "toggle"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.ActionQualifier.ChannelB.B_T1T2Events.B_OnT1CountDown",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "no_change",
+          "low",
+          "high",
+          "toggle"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.ActionQualifier.ChannelB.B_T1T2Events.B_OnT2CountUp",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "no_change",
+          "low",
+          "high",
+          "toggle"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.ActionQualifier.ChannelB.B_T1T2Events.B_OnT2CountDown",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "no_change",
+          "low",
+          "high",
+          "toggle"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.ActionQualifier.ChannelB.B_ContinuousSoftware.B_OnContinousSoftware",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "no_change",
+          "low",
+          "high",
+          "toggle"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.ActionQualifier.T1EventSource",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "dca_evt1",
+          "dca_evt2",
+          "dcb_evt1",
+          "dcb_evt2",
+          "tz1",
+          "tz2",
+          "tz3",
+          "epwm_async",
+          "dcevtfilt"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.ActionQualifier.T2EventSource",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "dca_evt1",
+          "dca_evt2",
+          "dcb_evt1",
+          "dcb_evt2",
+          "tz1",
+          "tz2",
+          "tz3",
+          "epwm_async",
+          "dcevtfilt"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.ActionQualifier.AQCSPFRCLoadEvent",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "cntr_zero",
+          "cntr_period",
+          "cntr_zero_period",
+          "immediate"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.TripZone.TZBase.TZSignal",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "select",
+        "options": [
+          "cbc1",
+          "cbc2",
+          "cbc3",
+          "cbc4",
+          "cbc5",
+          "cbc6",
+          "osht1",
+          "osht2",
+          "osht3",
+          "osht4",
+          "osht5",
+          "osht6",
+          "cbc_dcaevt2",
+          "cbc_dcbevt2",
+          "ost_dcaevt1",
+          "ost_dcbevt1"
+        ],
+        "appliesWhen": {
+          "TZEnable": {
+            "eq": true
+          }
+        }
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.TripZone.TZBase.TZActionA",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "low",
+          "high",
+          "high_z",
+          "disable"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.TripZone.TZBase.TZActionB",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "low",
+          "high",
+          "high_z",
+          "disable"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.TripZone.TZBase.DCAEVT1ActionPWMA",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "low",
+          "high",
+          "high_z",
+          "disable"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.TripZone.TZBase.DCAEVT2ActionPWMA",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "low",
+          "high",
+          "high_z",
+          "disable"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.TripZone.TZBase.DCBEVT1ActionPWMB",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "low",
+          "high",
+          "high_z",
+          "disable"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.TripZone.TZBase.DCBEVT2ActionPWMB",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "low",
+          "high",
+          "high_z",
+          "disable"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.TripZone.TZAdvanced.AdvTZActionAU",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "low",
+          "high",
+          "high_z",
+          "toggle"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.TripZone.TZAdvanced.AdvTZActionAD",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "low",
+          "high",
+          "high_z",
+          "toggle"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.TripZone.TZAdvanced.AdvTZActionBU",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "low",
+          "high",
+          "high_z",
+          "toggle"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.TripZone.TZAdvanced.AdvTZActionBD",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "low",
+          "high",
+          "high_z",
+          "toggle"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.TripZone.TZAdvanced.AdvDCA1ActionAU",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "low",
+          "high",
+          "high_z",
+          "toggle"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.TripZone.TZAdvanced.AdvDCA1ActionAD",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "low",
+          "high",
+          "high_z",
+          "toggle"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.TripZone.TZAdvanced.AdvDCA2ActionAU",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "low",
+          "high",
+          "high_z",
+          "toggle"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.TripZone.TZAdvanced.AdvDCA2ActionAD",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "low",
+          "high",
+          "high_z",
+          "toggle"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.TripZone.TZAdvanced.AdvDCB1ActionBU",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "low",
+          "high",
+          "high_z",
+          "toggle"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.TripZone.TZAdvanced.AdvDCB1ActionBD",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "low",
+          "high",
+          "high_z",
+          "toggle"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.TripZone.TZAdvanced.AdvDCB2ActionBU",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "low",
+          "high",
+          "high_z",
+          "toggle"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.TripZone.TZAdvanced.AdvDCB2ActionBD",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "low",
+          "high",
+          "high_z",
+          "toggle"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.TripZone.TZInterrupts.DCAEVT1Interrupt",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "checkbox"
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.TripZone.TZInterrupts.DCAEVT2Interrupt",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "checkbox"
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.TripZone.TZInterrupts.DCBEVT1Interrupt",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "checkbox"
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.TripZone.TZInterrupts.DCBEVT2Interrupt",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "checkbox"
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.DigitalCompare.DCHighTripInput",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "select",
+        "options": [
+          "trip1",
+          "trip2",
+          "trip3",
+          "trip4",
+          "trip5",
+          "trip6",
+          "trip7",
+          "trip8",
+          "trip9",
+          "trip10",
+          "trip11",
+          "trip12"
+        ],
+        "appliesWhen": {
+          "DCEnable": {
+            "eq": true
+          }
+        }
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.DigitalCompare.DCHighTripCombinationInput",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "select",
+        "options": [
+          "off",
+          "comb1",
+          "comb2",
+          "comb3",
+          "comb4",
+          "comb5",
+          "comb6",
+          "comb7",
+          "comb8",
+          "comb9",
+          "comb10",
+          "comb11",
+          "comb12"
+        ],
+        "appliesWhen": {
+          "DCEnable": {
+            "eq": true
+          }
+        }
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.DigitalCompare.DCLowTripInput",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "select",
+        "options": [
+          "trip1",
+          "trip2",
+          "trip3",
+          "trip4",
+          "trip5",
+          "trip6",
+          "trip7",
+          "trip8",
+          "trip9",
+          "trip10",
+          "trip11",
+          "trip12"
+        ],
+        "appliesWhen": {
+          "DCEnable": {
+            "eq": true
+          }
+        }
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.DigitalCompare.DCLowTripCombinationInput",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "select",
+        "options": [
+          "off",
+          "comb1",
+          "comb2",
+          "comb3",
+          "comb4",
+          "comb5",
+          "comb6",
+          "comb7",
+          "comb8",
+          "comb9",
+          "comb10",
+          "comb11",
+          "comb12"
+        ],
+        "appliesWhen": {
+          "DCEnable": {
+            "eq": true
+          }
+        }
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.DigitalCompare.DCEvt1SignalSource",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "select",
+        "options": [
+          "original",
+          "dcevtfilt"
+        ],
+        "appliesWhen": {
+          "DCEnable": {
+            "eq": true
+          }
+        }
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.DigitalCompare.DCEvt2SignalSource",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "select",
+        "options": [
+          "original",
+          "dcevtfilt"
+        ],
+        "appliesWhen": {
+          "DCEnable": {
+            "eq": true
+          }
+        }
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.DigitalCompare.DCFilterSource",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "dcaevt1",
+          "dcaevt2",
+          "dcbevt1",
+          "dcbevt2"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.DigitalCompare.DCFilterEdgeMode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "rising",
+          "falling",
+          "both"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.DigitalCompare.DCFilterEdgeCount",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "none",
+          "1",
+          "2",
+          "3",
+          "4",
+          "5",
+          "6",
+          "7"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.DigitalCompare.DCBlankingWindowStart",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "cntr_zero",
+          "cntr_period",
+          "cntr_zero_period"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.DigitalCompare.DCBlankingOffset",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 65535
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.DigitalCompare.DCBlankingLength",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 65535
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.DigitalCompare.DCBlankingInvert",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "checkbox"
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.Crossbar.EpwmXbarRoutes",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "table"
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.HighResolution.HREnable",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "checkbox"
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.HighResolution.HRChannelA.HRAValue",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 255
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.HighResolution.HRChannelA.HRAEdgeMode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "rise",
+          "fall",
+          "both"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.HighResolution.HRChannelA.HRAControlMode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "cycle_duty",
+          "phase"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.HighResolution.HRChannelA.HRAShadowLoadEvent",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "cntr_zero",
+          "cntr_period",
+          "cntr_zero_period"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.HighResolution.HRChannelB.HRBValue",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 255
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.HighResolution.HRChannelB.HRBEdgeMode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "rise",
+          "fall",
+          "both"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.HighResolution.HRChannelB.HRBControlMode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "cycle_duty",
+          "phase"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.HighResolution.HRChannelB.HRBShadowLoadEvent",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "cntr_zero",
+          "cntr_period",
+          "cntr_zero_period"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.HighResolution.HROutput.HRBInvertAOutput",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "checkbox"
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.HighResolution.HROutput.HRSwapABOutput",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "checkbox"
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.HighResolution.HROutput.HRAutoConvert",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "checkbox"
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.HighResolution.HRDeadBand.HRDBRisingValue",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 255
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.HighResolution.HRDeadBand.HRDBFallingValue",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 255
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.HighResolution.HRDeadBand.HRDBEdgeMode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "red",
+          "fed",
+          "red_fed"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.HighResolution.HRDeadBand.HRDBRisingLoadEvent",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "cntr_zero",
+          "cntr_period",
+          "cntr_zero_period"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.HighResolution.HRDeadBand.HRDBFallingLoadEvent",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "cntr_zero",
+          "cntr_period",
+          "cntr_zero_period"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.HighResolution.HRPeriodSync.HRPeriodEnable",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "checkbox"
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.HighResolution.HRPeriodSync.HRPWMSyncSelect",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "cntr_period",
+          "cntr_zero",
+          "cmpc_up",
+          "cmpc_down",
+          "cmpd_up",
+          "cmpd_down"
+        ]
+      }
+    },
+    {
+      "profile": "2.0",
+      "field": "Parameter.HighResolution.HRPeriodSync.HRPhaseSyncEnable",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "checkbox"
+      }
+    }
+  ],
+  "differences": {
+    "added": [
+      "MODE.OutputMode",
+      "MODE.SyncSource1",
+      "MODE.SyncSource2",
+      "MODE.TripSource1",
+      "MODE.TripSource2",
+      "MODE.TripSource3",
+      "MODE.XBarSource10",
+      "MODE.XBarSource11",
+      "MODE.XBarSource12",
+      "MODE.XBarSource13",
+      "MODE.XBarSource14",
+      "MODE.XBarSource4",
+      "MODE.XBarSource7",
+      "MODE.XBarSource8",
+      "MODE.XBarSource9",
+      "Parameter.ActionQualifier.AQCSPFRCLoadEvent",
+      "Parameter.ActionQualifier.AQMode",
+      "Parameter.ActionQualifier.ChannelA.A_CompareEvents.A_OnDownCMPA",
+      "Parameter.ActionQualifier.ChannelA.A_CompareEvents.A_OnDownCMPB",
+      "Parameter.ActionQualifier.ChannelA.A_CompareEvents.A_OnUpCMPA",
+      "Parameter.ActionQualifier.ChannelA.A_CompareEvents.A_OnUpCMPB",
+      "Parameter.ActionQualifier.ChannelA.A_ContinuousSoftware.A_OnContinousSoftware",
+      "Parameter.ActionQualifier.ChannelA.A_CounterEvents.A_OnPeriod",
+      "Parameter.ActionQualifier.ChannelA.A_CounterEvents.A_OnZero",
+      "Parameter.ActionQualifier.ChannelA.A_SoftwareForce.A_OnSoftware",
+      "Parameter.ActionQualifier.ChannelA.A_SoftwareForce.A_SoftwareForceTrigger",
+      "Parameter.ActionQualifier.ChannelA.A_T1T2Events.A_OnT1CountDown",
+      "Parameter.ActionQualifier.ChannelA.A_T1T2Events.A_OnT1CountUp",
+      "Parameter.ActionQualifier.ChannelA.A_T1T2Events.A_OnT2CountDown",
+      "Parameter.ActionQualifier.ChannelA.A_T1T2Events.A_OnT2CountUp",
+      "Parameter.ActionQualifier.ChannelB.B_CompareEvents.B_OnDownCMPA",
+      "Parameter.ActionQualifier.ChannelB.B_CompareEvents.B_OnDownCMPB",
+      "Parameter.ActionQualifier.ChannelB.B_CompareEvents.B_OnUpCMPA",
+      "Parameter.ActionQualifier.ChannelB.B_CompareEvents.B_OnUpCMPB",
+      "Parameter.ActionQualifier.ChannelB.B_ContinuousSoftware.B_OnContinousSoftware",
+      "Parameter.ActionQualifier.ChannelB.B_CounterEvents.B_OnPeriod",
+      "Parameter.ActionQualifier.ChannelB.B_CounterEvents.B_OnZero",
+      "Parameter.ActionQualifier.ChannelB.B_SoftwareForce.B_OnSoftware",
+      "Parameter.ActionQualifier.ChannelB.B_SoftwareForce.B_SoftwareForceTrigger",
+      "Parameter.ActionQualifier.ChannelB.B_T1T2Events.B_OnT1CountDown",
+      "Parameter.ActionQualifier.ChannelB.B_T1T2Events.B_OnT1CountUp",
+      "Parameter.ActionQualifier.ChannelB.B_T1T2Events.B_OnT2CountDown",
+      "Parameter.ActionQualifier.ChannelB.B_T1T2Events.B_OnT2CountUp",
+      "Parameter.ActionQualifier.T1EventSource",
+      "Parameter.ActionQualifier.T2EventSource",
+      "Parameter.CounterCompare.CMPLinkEnable",
+      "Parameter.CounterCompare.CMPLinkEpwmx",
+      "Parameter.CounterCompare.CMPLoadEvent",
+      "Parameter.CounterCompare.CMPLoadMode",
+      "Parameter.CounterCompare.CompareA",
+      "Parameter.CounterCompare.CompareAEnable",
+      "Parameter.CounterCompare.CompareB",
+      "Parameter.CounterCompare.CompareBEnable",
+      "Parameter.CounterCompare.CompareC",
+      "Parameter.CounterCompare.CompareCEnable",
+      "Parameter.CounterCompare.CompareD",
+      "Parameter.CounterCompare.CompareDEnable",
+      "Parameter.Crossbar.EpwmXbarRoutes",
+      "Parameter.DeadBand.DBCTLLoadEvent",
+      "Parameter.DeadBand.DBCTLLoadMode",
+      "Parameter.DeadBand.DBDelayMode",
+      "Parameter.DeadBand.DBInputSource",
+      "Parameter.DeadBand.DBMode",
+      "Parameter.DeadBand.FEDLoadEvent",
+      "Parameter.DeadBand.FEDLoadMode",
+      "Parameter.DeadBand.REDLoadEvent",
+      "Parameter.DeadBand.REDLoadMode",
+      "Parameter.EventTrigger.ADCTrigger.ADCTEnable",
+      "Parameter.EventTrigger.ADCTrigger.SOCAEnable",
+      "Parameter.EventTrigger.ADCTrigger.SOCAEventCount",
+      "Parameter.EventTrigger.ADCTrigger.SOCAEventSource",
+      "Parameter.EventTrigger.ADCTrigger.SOCAPolarity",
+      "Parameter.EventTrigger.ADCTrigger.SOCBEnable",
+      "Parameter.EventTrigger.ADCTrigger.SOCBEventCount",
+      "Parameter.EventTrigger.ADCTrigger.SOCBEventSource",
+      "Parameter.EventTrigger.ADCTrigger.SOCBPolarity",
+      "Parameter.EventTrigger.UpdateInterrupt.IntEnable",
+      "Parameter.EventTrigger.UpdateInterrupt.IntEventCount",
+      "Parameter.EventTrigger.UpdateInterrupt.IntSource",
+      "Parameter.HighResolution.HRChannelA.HRAControlMode",
+      "Parameter.HighResolution.HRChannelA.HRAEdgeMode",
+      "Parameter.HighResolution.HRChannelA.HRAShadowLoadEvent",
+      "Parameter.HighResolution.HRChannelA.HRAValue",
+      "Parameter.HighResolution.HRChannelB.HRBControlMode",
+      "Parameter.HighResolution.HRChannelB.HRBEdgeMode",
+      "Parameter.HighResolution.HRChannelB.HRBShadowLoadEvent",
+      "Parameter.HighResolution.HRChannelB.HRBValue",
+      "Parameter.HighResolution.HRDeadBand.HRDBEdgeMode",
+      "Parameter.HighResolution.HRDeadBand.HRDBFallingLoadEvent",
+      "Parameter.HighResolution.HRDeadBand.HRDBFallingValue",
+      "Parameter.HighResolution.HRDeadBand.HRDBRisingLoadEvent",
+      "Parameter.HighResolution.HRDeadBand.HRDBRisingValue",
+      "Parameter.HighResolution.HROutput.HRAutoConvert",
+      "Parameter.HighResolution.HROutput.HRBInvertAOutput",
+      "Parameter.HighResolution.HROutput.HRSwapABOutput",
+      "Parameter.HighResolution.HRPeriodSync.HRPWMSyncSelect",
+      "Parameter.HighResolution.HRPeriodSync.HRPeriodEnable",
+      "Parameter.HighResolution.HRPeriodSync.HRPhaseSyncEnable",
+      "Parameter.PwmChopper.CHPDutyCycle",
+      "Parameter.PwmChopper.CHPEnable",
+      "Parameter.PwmChopper.CHPFirstPulseWidth",
+      "Parameter.PwmChopper.CHPFreq",
+      "Parameter.TimeBase.ClockPrescaler",
+      "Parameter.TimeBase.CounterMode",
+      "Parameter.TimeBase.HighSpeedPrescaler",
+      "Parameter.TimeBase.Period",
+      "Parameter.TimeBase.Sync.CounterModeAfterSync",
+      "Parameter.TimeBase.Sync.OneShotSync",
+      "Parameter.TimeBase.Sync.PhaseShift",
+      "Parameter.TimeBase.Sync.PhaseShiftLoad",
+      "Parameter.TimeBase.Sync.SyncEnable",
+      "Parameter.TimeBase.Sync.SyncInSource",
+      "Parameter.TimeBase.Sync.SyncOutMode",
+      "Parameter.TimeBase.TBPRDLinkEnable",
+      "Parameter.TimeBase.TBPRDLinkEpwmx",
+      "Parameter.TimeBase.TBPeriodLoadMode",
+      "Parameter.TripZone.TZAdvanced.AdvDCA1ActionAD",
+      "Parameter.TripZone.TZAdvanced.AdvDCA1ActionAU",
+      "Parameter.TripZone.TZAdvanced.AdvDCA2ActionAD",
+      "Parameter.TripZone.TZAdvanced.AdvDCA2ActionAU",
+      "Parameter.TripZone.TZAdvanced.AdvDCB1ActionBD",
+      "Parameter.TripZone.TZAdvanced.AdvDCB1ActionBU",
+      "Parameter.TripZone.TZAdvanced.AdvDCB2ActionBD",
+      "Parameter.TripZone.TZAdvanced.AdvDCB2ActionBU",
+      "Parameter.TripZone.TZAdvanced.AdvEnable",
+      "Parameter.TripZone.TZAdvanced.AdvTZActionAD",
+      "Parameter.TripZone.TZAdvanced.AdvTZActionAU",
+      "Parameter.TripZone.TZAdvanced.AdvTZActionBD",
+      "Parameter.TripZone.TZAdvanced.AdvTZActionBU",
+      "Parameter.TripZone.TZBase.DCAEVT1ActionPWMA",
+      "Parameter.TripZone.TZBase.DCAEVT2ActionPWMA",
+      "Parameter.TripZone.TZBase.DCBEVT1ActionPWMB",
+      "Parameter.TripZone.TZBase.DCBEVT2ActionPWMB",
+      "Parameter.TripZone.TZBase.TZActionA",
+      "Parameter.TripZone.TZBase.TZActionB",
+      "Parameter.TripZone.TZBase.TZEnable",
+      "Parameter.TripZone.TZBase.TZSignal",
+      "Parameter.TripZone.TZInterrupts.CBCInterrupt",
+      "Parameter.TripZone.TZInterrupts.DCAEVT1Interrupt",
+      "Parameter.TripZone.TZInterrupts.DCAEVT2Interrupt",
+      "Parameter.TripZone.TZInterrupts.DCBEVT1Interrupt",
+      "Parameter.TripZone.TZInterrupts.DCBEVT2Interrupt",
+      "Parameter.TripZone.TZInterrupts.OSTInterrupt"
+    ],
+    "removed": [
+      "MODE.Enable",
+      "Parameter.ADCTrigger.ADCTEnable",
+      "Parameter.ADCTrigger.SOCSource",
+      "Parameter.ADCTrigger.SOCType",
+      "Parameter.AdvancedTrip.AdvDCA1ActionAD",
+      "Parameter.AdvancedTrip.AdvDCA1ActionAU",
+      "Parameter.AdvancedTrip.AdvDCA2ActionAD",
+      "Parameter.AdvancedTrip.AdvDCA2ActionAU",
+      "Parameter.AdvancedTrip.AdvDCB1ActionBD",
+      "Parameter.AdvancedTrip.AdvDCB1ActionBU",
+      "Parameter.AdvancedTrip.AdvDCB2ActionBD",
+      "Parameter.AdvancedTrip.AdvDCB2ActionBU",
+      "Parameter.AdvancedTrip.AdvEnable",
+      "Parameter.AdvancedTrip.AdvTZActionAD",
+      "Parameter.AdvancedTrip.AdvTZActionAU",
+      "Parameter.AdvancedTrip.AdvTZActionBD",
+      "Parameter.AdvancedTrip.AdvTZActionBU",
+      "Parameter.Chopper.CHPDutyCycle",
+      "Parameter.Chopper.CHPEnable",
+      "Parameter.Chopper.CHPFirstPulseWidth",
+      "Parameter.Chopper.CHPFreq",
+      "Parameter.ClockPrescaler",
+      "Parameter.CompareA",
+      "Parameter.CompareB",
+      "Parameter.CompareC",
+      "Parameter.CompareD",
+      "Parameter.CounterMode",
+      "Parameter.DeadBand.FEDPolarity",
+      "Parameter.DeadBand.REDPolarity",
+      "Parameter.DigitalCompare.HXBarEnable",
+      "Parameter.DigitalCompare.HXBarMuxNumber",
+      "Parameter.DigitalCompare.HXBarMuxSelect",
+      "Parameter.DigitalCompare.HXBarNumber",
+      "Parameter.DigitalCompare.HXBarPolarity",
+      "Parameter.HighResolution.HRChannel",
+      "Parameter.HighResolution.HRValue",
+      "Parameter.HighResolution.MEPEdge",
+      "Parameter.HighSpeedPrescaler",
+      "Parameter.Period",
+      "Parameter.Sync.OneShotSync",
+      "Parameter.Sync.PhaseShift",
+      "Parameter.Sync.PhaseShiftLoad",
+      "Parameter.Sync.SyncEnable",
+      "Parameter.Sync.SyncInSource",
+      "Parameter.Sync.SyncOutMode",
+      "Parameter.TripZone.CBCInterrupt",
+      "Parameter.TripZone.DCAEVT1ActionPWMA",
+      "Parameter.TripZone.DCAEVT1Interrupt",
+      "Parameter.TripZone.DCAEVT2ActionPWMA",
+      "Parameter.TripZone.DCAEVT2Interrupt",
+      "Parameter.TripZone.DCBEVT1ActionPWMB",
+      "Parameter.TripZone.DCBEVT1Interrupt",
+      "Parameter.TripZone.DCBEVT2ActionPWMB",
+      "Parameter.TripZone.DCBEVT2Interrupt",
+      "Parameter.TripZone.OSTInterrupt",
+      "Parameter.TripZone.TZActionA",
+      "Parameter.TripZone.TZActionB",
+      "Parameter.TripZone.TZEnable",
+      "Parameter.TripZone.TZInputSel",
+      "Parameter.TripZone.TZSignal",
+      "Parameter.UpdateInterrupt.IntEnable",
+      "Parameter.UpdateInterrupt.IntEventCount",
+      "Parameter.UpdateInterrupt.IntSource"
+    ],
+    "changed": [
+      "Parameter.DeadBand.DBEnable",
+      "Parameter.DigitalCompare.DCBlankingEnable",
+      "Parameter.DigitalCompare.DCBlankingInvert",
+      "Parameter.DigitalCompare.DCBlankingLength",
+      "Parameter.DigitalCompare.DCBlankingOffset",
+      "Parameter.DigitalCompare.DCBlankingWindowStart",
+      "Parameter.DigitalCompare.DCEnable",
+      "Parameter.DigitalCompare.DCFilterEdgeCount",
+      "Parameter.DigitalCompare.DCFilterEdgeMode",
+      "Parameter.DigitalCompare.DCFilterEnable",
+      "Parameter.DigitalCompare.DCFilterSource",
+      "Parameter.DigitalCompare.DCGenerateAdcSoc",
+      "Parameter.DigitalCompare.DCGenerateSyncout",
+      "Parameter.DigitalCompare.DCHighTripCombinationInput",
+      "Parameter.DigitalCompare.DCLowTripCombinationInput",
+      "Parameter.HighResolution.HREnable"
+    ]
+  }
+}

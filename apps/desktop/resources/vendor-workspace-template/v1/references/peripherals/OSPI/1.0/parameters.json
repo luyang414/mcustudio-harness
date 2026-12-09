@@ -1,0 +1,339 @@
+{
+  "ipType": "OSPI",
+  "profiles": {
+    "1.0": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "Mode": {
+              "label": "Mode",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "internal_single_spi",
+                  "label": "Internal Single SPI",
+                  "signals": [
+                    "INTERNAL_SCLK",
+                    "INTERNAL_CS"
+                  ]
+                },
+                {
+                  "value": "internal_dual_spi",
+                  "label": "Internal Dual SPI",
+                  "signals": [
+                    "INTERNAL_SCLK",
+                    "INTERNAL_CS"
+                  ]
+                },
+                {
+                  "value": "internal_quad_spi",
+                  "label": "Internal Quad SPI",
+                  "signals": [
+                    "INTERNAL_SCLK",
+                    "INTERNAL_CS"
+                  ]
+                },
+                {
+                  "value": "internal_dual_single_spi",
+                  "label": "Internal Dual-Single SPI",
+                  "signals": [
+                    "INTERNAL_SCLK",
+                    "INTERNAL_CS"
+                  ]
+                },
+                {
+                  "value": "internal_dual_dual_spi",
+                  "label": "Internal Dual-Dual SPI",
+                  "signals": [
+                    "INTERNAL_SCLK",
+                    "INTERNAL_CS"
+                  ]
+                },
+                {
+                  "value": "internal_dual_quad_spi",
+                  "label": "Internal Dual-Quad SPI",
+                  "signals": [
+                    "INTERNAL_SCLK",
+                    "INTERNAL_CS"
+                  ]
+                },
+                {
+                  "value": "internal_octo_spi",
+                  "label": "Internal Octo SPI",
+                  "signals": [
+                    "INTERNAL_SCLK",
+                    "INTERNAL_CS"
+                  ]
+                },
+                {
+                  "value": "internal_octo_spi_with_ds",
+                  "label": "Internal Octo SPI with Data Strobe",
+                  "signals": [
+                    "INTERNAL_SCLK",
+                    "INTERNAL_CS",
+                    "INTERNAL_DQS"
+                  ]
+                },
+                {
+                  "value": "single_spi",
+                  "label": "Single SPI",
+                  "signals": [
+                    "SCLK",
+                    "CS"
+                  ]
+                },
+                {
+                  "value": "dual_spi",
+                  "label": "Dual SPI",
+                  "signals": [
+                    "SCLK",
+                    "CS"
+                  ]
+                },
+                {
+                  "value": "quad_spi",
+                  "label": "Quad SPI",
+                  "signals": [
+                    "SCLK",
+                    "CS"
+                  ]
+                },
+                {
+                  "value": "dual_single_spi",
+                  "label": "Dual-Single SPI",
+                  "signals": [
+                    "SCLK",
+                    "CS"
+                  ]
+                },
+                {
+                  "value": "dual_dual_spi",
+                  "label": "Dual-Dual SPI",
+                  "signals": [
+                    "SCLK",
+                    "CS"
+                  ]
+                },
+                {
+                  "value": "dual_quad_spi",
+                  "label": "Dual-Quad SPI",
+                  "signals": [
+                    "SCLK",
+                    "CS"
+                  ]
+                },
+                {
+                  "value": "octo_spi",
+                  "label": "Octo SPI",
+                  "signals": [
+                    "SCLK",
+                    "CS"
+                  ]
+                },
+                {
+                  "value": "octo_spi_with_ds",
+                  "label": "Octo SPI with Data Strobe",
+                  "signals": [
+                    "SCLK",
+                    "CS",
+                    "DQS"
+                  ]
+                }
+              ],
+              "role": "mode",
+              "templateInitial": "disable"
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "parameters": {
+            "ClockPrescaler": {
+              "label": "Baudrate Prescaler",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "OSPI_BAUDRATEPRESCALER_2",
+                  "label": "Div 2"
+                },
+                {
+                  "value": "OSPI_BAUDRATEPRESCALER_4",
+                  "label": "Div 4"
+                },
+                {
+                  "value": "OSPI_BAUDRATEPRESCALER_6",
+                  "label": "Div 6"
+                },
+                {
+                  "value": "OSPI_BAUDRATEPRESCALER_8",
+                  "label": "Div 8"
+                },
+                {
+                  "value": "OSPI_BAUDRATEPRESCALER_10",
+                  "label": "Div 10"
+                },
+                {
+                  "value": "OSPI_BAUDRATEPRESCALER_12",
+                  "label": "Div 12"
+                },
+                {
+                  "value": "OSPI_BAUDRATEPRESCALER_14",
+                  "label": "Div 14"
+                },
+                {
+                  "value": "OSPI_BAUDRATEPRESCALER_16",
+                  "label": "Div 16"
+                },
+                {
+                  "value": "OSPI_BAUDRATEPRESCALER_18",
+                  "label": "Div 18"
+                },
+                {
+                  "value": "OSPI_BAUDRATEPRESCALER_20",
+                  "label": "Div 20"
+                },
+                {
+                  "value": "OSPI_BAUDRATEPRESCALER_22",
+                  "label": "Div 22"
+                },
+                {
+                  "value": "OSPI_BAUDRATEPRESCALER_24",
+                  "label": "Div 24"
+                },
+                {
+                  "value": "OSPI_BAUDRATEPRESCALER_26",
+                  "label": "Div 26"
+                },
+                {
+                  "value": "OSPI_BAUDRATEPRESCALER_28",
+                  "label": "Div 28"
+                },
+                {
+                  "value": "OSPI_BAUDRATEPRESCALER_30",
+                  "label": "Div 30"
+                },
+                {
+                  "value": "OSPI_BAUDRATEPRESCALER_32",
+                  "label": "Div 32"
+                }
+              ],
+              "templateInitial": "OSPI_BAUDRATEPRESCALER_16"
+            },
+            "ClockMode": {
+              "label": "Clock Mode",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "OSPI_CLOCK_MODE_0",
+                  "label": "Mode 0 (CPOL=0, CPHA=0)"
+                },
+                {
+                  "value": "OSPI_CLOCK_MODE_3",
+                  "label": "Mode 3 (CPOL=1, CPHA=1)"
+                }
+              ],
+              "templateInitial": "OSPI_CLOCK_MODE_0"
+            },
+            "ReadDelayClocks": {
+              "label": "Read Delay Clocks (0-15)",
+              "type": "integer",
+              "min": 0,
+              "max": 15,
+              "templateInitial": 0
+            },
+            "PageSize": {
+              "label": "Flash Page Size (bytes)",
+              "type": "integer",
+              "min": 1,
+              "max": 4294967295,
+              "templateInitial": 256
+            },
+            "WELEnable": {
+              "label": "WEL Enable",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "DISABLE",
+                  "label": "Disable"
+                },
+                {
+                  "value": "ENABLE",
+                  "label": "Enable"
+                }
+              ],
+              "templateInitial": "ENABLE"
+            },
+            "WELCommand": {
+              "label": "WEL Command (0x00-0xFF)",
+              "type": "integer",
+              "min": 0,
+              "max": 255,
+              "templateInitial": 6,
+              "format": "hex"
+            },
+            "PollEnable": {
+              "label": "Poll Enable",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "DISABLE",
+                  "label": "Disable"
+                },
+                {
+                  "value": "ENABLE",
+                  "label": "Enable"
+                }
+              ],
+              "templateInitial": "DISABLE"
+            },
+            "ChipSelectInitTime": {
+              "label": "CS Init Time (clk cycles)",
+              "type": "integer",
+              "min": 0,
+              "max": 255,
+              "templateInitial": 0
+            },
+            "ChipSelectDeAssertTime": {
+              "label": "CS De-assert Time (clk cycles)",
+              "type": "integer",
+              "min": 0,
+              "max": 255,
+              "templateInitial": 0
+            },
+            "ChipSelectAfterTime": {
+              "label": "CS After Time (clk cycles)",
+              "type": "integer",
+              "min": 0,
+              "max": 255,
+              "templateInitial": 0
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    }
+  }
+}

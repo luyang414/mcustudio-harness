@@ -1,0 +1,1059 @@
+{
+  "ipType": "LCD",
+  "profiles": {
+    "2.0": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "DutySelection": {
+              "label": "Duty Selection",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "Static",
+                  "label": "Static",
+                  "signals": [
+                    "COM0"
+                  ]
+                },
+                {
+                  "value": "DUTY_1_2",
+                  "label": "1/2 Duty Cycle",
+                  "signals": [
+                    "COM0",
+                    "COM1"
+                  ]
+                },
+                {
+                  "value": "DUTY_1_3",
+                  "label": "1/3 Duty Cycle",
+                  "signals": [
+                    "COM0",
+                    "COM1",
+                    "COM2"
+                  ]
+                },
+                {
+                  "value": "DUTY_1_4",
+                  "label": "1/4 Duty Cycle",
+                  "signals": [
+                    "COM0",
+                    "COM1",
+                    "COM2",
+                    "COM3"
+                  ]
+                },
+                {
+                  "value": "DUTY_1_6",
+                  "label": "1/6 Duty Cycle",
+                  "signals": [
+                    "COM0",
+                    "COM1",
+                    "COM2",
+                    "COM3",
+                    "COM4",
+                    "COM5"
+                  ]
+                },
+                {
+                  "value": "DUTY_1_8",
+                  "label": "1/8 Duty Cycle",
+                  "signals": [
+                    "COM0",
+                    "COM1",
+                    "COM2",
+                    "COM3",
+                    "COM4",
+                    "COM5",
+                    "COM6",
+                    "COM7"
+                  ]
+                }
+              ],
+              "role": "signal-add",
+              "templateInitial": "disable"
+            },
+            "VLCD1": {
+              "label": "VLCD1",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "VLCD1"
+              ]
+            },
+            "VLCD2": {
+              "label": "VLCD2",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "VLCD2"
+              ]
+            },
+            "VLCD3": {
+              "label": "VLCD3",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "VLCD3"
+              ]
+            },
+            "VLCDH": {
+              "label": "VLCDH",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "VLCDH"
+              ]
+            },
+            "SEG0": {
+              "label": "SEG0",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "SEG0"
+              ]
+            },
+            "SEG1": {
+              "label": "SEG1",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "SEG1"
+              ]
+            },
+            "SEG2": {
+              "label": "SEG2",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "SEG2"
+              ]
+            },
+            "SEG3": {
+              "label": "SEG3",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "SEG3"
+              ]
+            },
+            "SEG4": {
+              "label": "SEG4",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "SEG4"
+              ]
+            },
+            "SEG5": {
+              "label": "SEG5",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "SEG5"
+              ]
+            },
+            "SEG6": {
+              "label": "SEG6",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "SEG6"
+              ]
+            },
+            "SEG7": {
+              "label": "SEG7",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "SEG7"
+              ]
+            },
+            "SEG8": {
+              "label": "SEG8",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "SEG8"
+              ]
+            },
+            "SEG9": {
+              "label": "SEG9",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "SEG9"
+              ]
+            },
+            "SEG10": {
+              "label": "SEG10",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "SEG10"
+              ]
+            },
+            "SEG11": {
+              "label": "SEG11",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "SEG11"
+              ]
+            },
+            "SEG12": {
+              "label": "SEG12",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "SEG12"
+              ]
+            },
+            "SEG13": {
+              "label": "SEG13",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "SEG13"
+              ]
+            },
+            "SEG14": {
+              "label": "SEG14",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "SEG14"
+              ]
+            },
+            "SEG15": {
+              "label": "SEG15",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "SEG15"
+              ]
+            },
+            "SEG16": {
+              "label": "SEG16",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "SEG16"
+              ]
+            },
+            "SEG17": {
+              "label": "SEG17",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "SEG17"
+              ]
+            },
+            "SEG18": {
+              "label": "SEG18",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "SEG18"
+              ]
+            },
+            "SEG19": {
+              "label": "SEG19",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "SEG19"
+              ]
+            },
+            "SEG20": {
+              "label": "SEG20",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "SEG20"
+              ]
+            },
+            "SEG21": {
+              "label": "SEG21",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "SEG21"
+              ]
+            },
+            "SEG22": {
+              "label": "SEG22",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "SEG22"
+              ]
+            },
+            "SEG23": {
+              "label": "SEG23",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "SEG23"
+              ]
+            },
+            "SEG24": {
+              "label": "SEG24",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "SEG24"
+              ]
+            },
+            "SEG25": {
+              "label": "SEG25",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "SEG25"
+              ]
+            },
+            "SEG26": {
+              "label": "SEG26",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "SEG26"
+              ]
+            },
+            "SEG27": {
+              "label": "SEG27",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "SEG27"
+              ]
+            },
+            "SEG28": {
+              "label": "SEG28",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "SEG28"
+              ]
+            },
+            "SEG29": {
+              "label": "SEG29",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "SEG29"
+              ]
+            },
+            "SEG30": {
+              "label": "SEG30",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "SEG30"
+              ]
+            },
+            "SEG31": {
+              "label": "SEG31",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "SEG31"
+              ]
+            },
+            "SEG32": {
+              "label": "SEG32",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "SEG32"
+              ]
+            },
+            "SEG33": {
+              "label": "SEG33",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "SEG33"
+              ]
+            },
+            "SEG34": {
+              "label": "SEG34",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "SEG34"
+              ]
+            },
+            "SEG35": {
+              "label": "SEG35",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "SEG35"
+              ]
+            },
+            "SEG36": {
+              "label": "SEG36",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "SEG36"
+              ]
+            },
+            "SEG37": {
+              "label": "SEG37",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "SEG37"
+              ]
+            },
+            "SEG38": {
+              "label": "SEG38",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "SEG38"
+              ]
+            },
+            "SEG39": {
+              "label": "SEG39",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "SEG39"
+              ]
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "parameters": {},
+          "groups": {
+            "BasicParameters": {
+              "label": "Basic Parameters",
+              "parameters": {
+                "Mode": {
+                  "label": "Mode",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "SEG0",
+                      "label": "Enable on SEG[0], all Com"
+                    },
+                    {
+                      "value": "COM0",
+                      "label": "Enable on COM[0], all Seg"
+                    }
+                  ],
+                  "role": "mode",
+                  "templateInitial": "SEG0"
+                },
+                "ContrastLevel": {
+                  "label": "Contrast Level",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "LEVEL0",
+                      "label": "Level 0"
+                    },
+                    {
+                      "value": "LEVEL1",
+                      "label": "Level 1"
+                    },
+                    {
+                      "value": "LEVEL2",
+                      "label": "Level 2"
+                    },
+                    {
+                      "value": "LEVEL3",
+                      "label": "Level 3"
+                    },
+                    {
+                      "value": "LEVEL4",
+                      "label": "Level 4"
+                    },
+                    {
+                      "value": "LEVEL5",
+                      "label": "Level 5"
+                    },
+                    {
+                      "value": "LEVEL6",
+                      "label": "Level 6"
+                    },
+                    {
+                      "value": "LEVEL7",
+                      "label": "Level 7"
+                    },
+                    {
+                      "value": "LEVEL8",
+                      "label": "Level 8"
+                    },
+                    {
+                      "value": "LEVEL9",
+                      "label": "Level 9"
+                    },
+                    {
+                      "value": "LEVEL10",
+                      "label": "Level 10"
+                    },
+                    {
+                      "value": "LEVEL11",
+                      "label": "Level 11"
+                    },
+                    {
+                      "value": "LEVEL12",
+                      "label": "Level 12"
+                    },
+                    {
+                      "value": "LEVEL13",
+                      "label": "Level 13"
+                    },
+                    {
+                      "value": "LEVEL14",
+                      "label": "Level 14"
+                    },
+                    {
+                      "value": "LEVEL15",
+                      "label": "Level 15"
+                    }
+                  ],
+                  "templateInitial": "LEVEL4"
+                },
+                "ScanFrequency": {
+                  "label": "Scan Frequency",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "64HZ",
+                      "label": "64Hz"
+                    },
+                    {
+                      "value": "128HZ",
+                      "label": "128Hz"
+                    },
+                    {
+                      "value": "256HZ",
+                      "label": "256Hz"
+                    },
+                    {
+                      "value": "512HZ",
+                      "label": "512Hz"
+                    }
+                  ],
+                  "templateInitial": "64HZ"
+                },
+                "BiasSelector": {
+                  "label": "Bias Selector",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "BIAS_1_4",
+                      "label": "1_4"
+                    },
+                    {
+                      "value": "BIAS_1_2",
+                      "label": "1_2"
+                    },
+                    {
+                      "value": "BIAS_1_3",
+                      "label": "1_3"
+                    }
+                  ],
+                  "templateInitial": "BIAS_1_4"
+                },
+                "BiasSource": {
+                  "label": "Bias Source",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "Internal",
+                      "label": "Internal Resistance"
+                    },
+                    {
+                      "value": "External",
+                      "label": "External Resistance"
+                    },
+                    {
+                      "value": "Capacitance",
+                      "label": "External Capacitance"
+                    }
+                  ],
+                  "templateInitial": "Internal"
+                }
+              }
+            },
+            "AdvancedParameters": {
+              "label": "Advanced Parameters",
+              "parameters": {
+                "DeadTime": {
+                  "label": "Dead Time",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "0",
+                      "label": "No Dead Time"
+                    },
+                    {
+                      "value": "1",
+                      "label": "One Phase"
+                    },
+                    {
+                      "value": "2",
+                      "label": "Two Phase"
+                    },
+                    {
+                      "value": "3",
+                      "label": "Three Phase"
+                    },
+                    {
+                      "value": "4",
+                      "label": "Four Phase"
+                    },
+                    {
+                      "value": "5",
+                      "label": "Five Phase"
+                    },
+                    {
+                      "value": "6",
+                      "label": "Six Phase"
+                    },
+                    {
+                      "value": "7",
+                      "label": "Seven Phase"
+                    }
+                  ],
+                  "templateInitial": "0"
+                },
+                "ComSegDriveType": {
+                  "label": "LCD Voltage Source",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "TypeA",
+                      "label": "Type A"
+                    },
+                    {
+                      "value": "TypeB",
+                      "label": "Type B"
+                    }
+                  ],
+                  "templateInitial": "TypeA"
+                },
+                "BlinkFrequency": {
+                  "label": "Blink Frequency",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "OFF",
+                      "label": "OFF"
+                    },
+                    {
+                      "value": "Div1",
+                      "label": "Div 1"
+                    },
+                    {
+                      "value": "Div2",
+                      "label": "Div 2"
+                    },
+                    {
+                      "value": "Div3",
+                      "label": "Div 3"
+                    },
+                    {
+                      "value": "Div4",
+                      "label": "Div 4"
+                    },
+                    {
+                      "value": "Div5",
+                      "label": "Div 5"
+                    },
+                    {
+                      "value": "Div6",
+                      "label": "Div 6"
+                    },
+                    {
+                      "value": "Div7",
+                      "label": "Div 7"
+                    },
+                    {
+                      "value": "Div8",
+                      "label": "Div 8"
+                    },
+                    {
+                      "value": "Div9",
+                      "label": "Div 9"
+                    },
+                    {
+                      "value": "Div10",
+                      "label": "Div 10"
+                    },
+                    {
+                      "value": "Div11",
+                      "label": "Div 11"
+                    },
+                    {
+                      "value": "Div12",
+                      "label": "Div 12"
+                    },
+                    {
+                      "value": "Div13",
+                      "label": "Div 13"
+                    },
+                    {
+                      "value": "Div14",
+                      "label": "Div 14"
+                    },
+                    {
+                      "value": "Div15",
+                      "label": "Div 15"
+                    },
+                    {
+                      "value": "Div16",
+                      "label": "Div 16"
+                    },
+                    {
+                      "value": "Div17",
+                      "label": "Div 17"
+                    },
+                    {
+                      "value": "Div18",
+                      "label": "Div 18"
+                    },
+                    {
+                      "value": "Div19",
+                      "label": "Div 19"
+                    },
+                    {
+                      "value": "Div20",
+                      "label": "Div 20"
+                    },
+                    {
+                      "value": "Div21",
+                      "label": "Div 21"
+                    },
+                    {
+                      "value": "Div22",
+                      "label": "Div 22"
+                    },
+                    {
+                      "value": "Div23",
+                      "label": "Div 23"
+                    },
+                    {
+                      "value": "Div24",
+                      "label": "Div 24"
+                    },
+                    {
+                      "value": "Div25",
+                      "label": "Div 25"
+                    },
+                    {
+                      "value": "Div26",
+                      "label": "Div 26"
+                    },
+                    {
+                      "value": "Div27",
+                      "label": "Div 27"
+                    },
+                    {
+                      "value": "Div28",
+                      "label": "Div 28"
+                    },
+                    {
+                      "value": "Div29",
+                      "label": "Div 29"
+                    },
+                    {
+                      "value": "Div30",
+                      "label": "Div 30"
+                    },
+                    {
+                      "value": "Div31",
+                      "label": "Div 31"
+                    },
+                    {
+                      "value": "Div32",
+                      "label": "Div 32"
+                    },
+                    {
+                      "value": "Div33",
+                      "label": "Div 33"
+                    },
+                    {
+                      "value": "Div34",
+                      "label": "Div 34"
+                    },
+                    {
+                      "value": "Div35",
+                      "label": "Div 35"
+                    },
+                    {
+                      "value": "Div36",
+                      "label": "Div 36"
+                    },
+                    {
+                      "value": "Div37",
+                      "label": "Div 37"
+                    },
+                    {
+                      "value": "Div38",
+                      "label": "Div 38"
+                    },
+                    {
+                      "value": "Div39",
+                      "label": "Div 39"
+                    },
+                    {
+                      "value": "Div40",
+                      "label": "Div 40"
+                    },
+                    {
+                      "value": "Div41",
+                      "label": "Div 41"
+                    },
+                    {
+                      "value": "Div42",
+                      "label": "Div 42"
+                    },
+                    {
+                      "value": "Div43",
+                      "label": "Div 43"
+                    },
+                    {
+                      "value": "Div44",
+                      "label": "Div 44"
+                    },
+                    {
+                      "value": "Div45",
+                      "label": "Div 45"
+                    },
+                    {
+                      "value": "Div46",
+                      "label": "Div 46"
+                    },
+                    {
+                      "value": "Div47",
+                      "label": "Div 47"
+                    },
+                    {
+                      "value": "Div48",
+                      "label": "Div 48"
+                    },
+                    {
+                      "value": "Div49",
+                      "label": "Div 49"
+                    },
+                    {
+                      "value": "Div50",
+                      "label": "Div 50"
+                    },
+                    {
+                      "value": "Div51",
+                      "label": "Div 51"
+                    },
+                    {
+                      "value": "Div52",
+                      "label": "Div 52"
+                    },
+                    {
+                      "value": "Div53",
+                      "label": "Div 53"
+                    },
+                    {
+                      "value": "Div54",
+                      "label": "Div 54"
+                    },
+                    {
+                      "value": "Div55",
+                      "label": "Div 55"
+                    },
+                    {
+                      "value": "Div56",
+                      "label": "Div 56"
+                    },
+                    {
+                      "value": "Div57",
+                      "label": "Div 57"
+                    },
+                    {
+                      "value": "Div58",
+                      "label": "Div 58"
+                    },
+                    {
+                      "value": "Div59",
+                      "label": "Div 59"
+                    },
+                    {
+                      "value": "Div60",
+                      "label": "Div 60"
+                    },
+                    {
+                      "value": "Div61",
+                      "label": "Div 61"
+                    },
+                    {
+                      "value": "Div62",
+                      "label": "Div 62"
+                    },
+                    {
+                      "value": "Div63",
+                      "label": "Div 63"
+                    },
+                    {
+                      "value": "Div64",
+                      "label": "Div 64"
+                    }
+                  ],
+                  "templateInitial": "OFF"
+                },
+                "VoltageSource": {
+                  "label": "Voltage Source",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "VCCA",
+                      "label": "VCCA"
+                    }
+                  ],
+                  "templateInitial": "VCCA"
+                },
+                "FastChargeCycle": {
+                  "label": "LCD FastCharge Cycle",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "1_2",
+                      "label": "1_2"
+                    },
+                    {
+                      "value": "1_4",
+                      "label": "1_4"
+                    },
+                    {
+                      "value": "1_8",
+                      "label": "1_8"
+                    },
+                    {
+                      "value": "1_16",
+                      "label": "1_16"
+                    },
+                    {
+                      "value": "1_32",
+                      "label": "1_32"
+                    },
+                    {
+                      "value": "1_64",
+                      "label": "1_64"
+                    },
+                    {
+                      "value": "1_128",
+                      "label": "1_128"
+                    }
+                  ],
+                  "templateInitial": "1_2"
+                },
+                "CapDriveNumber": {
+                  "label": "LCD Cap Drive Time",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "4",
+                      "label": "4"
+                    },
+                    {
+                      "value": "8",
+                      "label": "8"
+                    },
+                    {
+                      "value": "16",
+                      "label": "16"
+                    },
+                    {
+                      "value": "32",
+                      "label": "32"
+                    },
+                    {
+                      "value": "64",
+                      "label": "64"
+                    }
+                  ],
+                  "templateInitial": "4"
+                }
+              }
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    }
+  }
+}

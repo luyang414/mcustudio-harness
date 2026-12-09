@@ -1,0 +1,23 @@
+{
+  "ipType": "TIM",
+  "profiles": {
+    "1.0/advanced_tim1_8": {
+      "path": "profiles/advanced_tim1_8.json"
+    },
+    "1.0/general_tim2_3": {
+      "path": "profiles/general_tim2_3.json"
+    },
+    "1.0/basic_tim6_7": {
+      "path": "profiles/basic_tim6_7.json"
+    },
+    "1.0/general_tim14": {
+      "path": "profiles/general_tim14.json"
+    },
+    "1.0/general_tim15": {
+      "path": "profiles/general_tim15.json"
+    },
+    "1.0/general_tim16_17": {
+      "path": "profiles/general_tim16_17.json"
+    }
+  }
+}

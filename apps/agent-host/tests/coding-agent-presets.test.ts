@@ -584,29 +584,34 @@ describe('Coding Agent presets', () => {
     })
   })
 
-  it('prefers the bundled vendor Skill over an authorized project copy', async () => {
+  it.each(['unchanged', 'changed', 'missing', 'unapproved'] as const)('routes a %s project vendor Skill', async (state) => {
     const root = fixture.temp()
     const projectSkill = join(root, '.agents', 'skills', 'produce-mcu-knowledge')
     mkdirSync(projectSkill, { recursive: true })
-    writeFileSync(join(projectSkill, 'SKILL.md'), [
+    const original = [
       '---', 'name: produce-mcu-knowledge', 'description: project shadow for precedence test.', '---', '',
       '# PROJECT SHADOW', '',
-    ].join('\n'))
+    ].join('\n')
+    writeFileSync(join(projectSkill, 'SKILL.md'), original)
     const service = await fixture.open(root, [
       { toolCalls: [{ id: 'knowledge-shadow-read', name: 'read_skill', arguments: { name: 'produce-mcu-knowledge' } }] },
       { text: 'done' },
     ], {
       env: { MCU_KNOWLEDGE: '0' },
-      projectResources: ['.agents/skills/produce-mcu-knowledge/SKILL.md'],
+      ...(state === 'unapproved' ? {} : { projectResources: ['.agents/skills/produce-mcu-knowledge/SKILL.md'] }),
     })
+    if (state === 'changed') writeFileSync(join(projectSkill, 'SKILL.md'), original.replace('PROJECT SHADOW', 'UNAPPROVED'))
+    if (state === 'missing') rmSync(join(projectSkill, 'SKILL.md'))
     await service.start()
     expect(await service.createSession('知识', 'knowledge')).toBeTruthy()
     expect(await service.prompt('制作知识包')).toBe(true)
-    expect(service.snapshot().coding?.toolCalls.find(call => call.id === 'knowledge-shadow-read')).toMatchObject({
-      status: 'completed', result: expect.stringContaining('制作 MCU 知识包与厂商工程模板'),
-    })
-    expect(service.snapshot().coding?.toolCalls.find(call => call.id === 'knowledge-shadow-read')?.result ?? '')
-      .not.toContain('PROJECT SHADOW')
+    const read = service.snapshot().coding?.toolCalls.find(call => call.id === 'knowledge-shadow-read')
+    if (state === 'unchanged' || state === 'unapproved') {
+      const expected = state === 'unchanged' ? 'PROJECT SHADOW' : '制作 MCU 知识包与厂商工程模板'
+      expect(read).toMatchObject({ status: 'completed', result: expect.stringContaining(expected) })
+    } else {
+      expect(read).toMatchObject({ status: 'failed' })
+    }
   })
 
   it('prefers the bundled vendor Skill over a user-agent copy', async () => {
@@ -633,6 +638,43 @@ describe('Coding Agent presets', () => {
     })
     expect(service.snapshot().coding?.toolCalls.find(call => call.id === 'knowledge-user-shadow-read')?.result ?? '')
       .not.toContain('USER AGENT COMMANDS')
+  })
+
+  it('reads a Puya project guide through the workspace-external grant file', async () => {
+    const root = fixture.temp()
+    const preferences = fixture.temp()
+    const stateRoot = join(preferences, 'state')
+    const skillRoot = join(root, '.agents', 'skills', 'produce-mcu-knowledge')
+    const skillText = ['---', 'name: produce-mcu-knowledge', 'description: Puya project guide.', '---', '', '# PUYA_PROJECT_SKILL', ''].join('\n')
+    const guideText = '# PUYA_PROJECT_GUIDE\n'
+    mkdirSync(join(skillRoot, 'references'), { recursive: true })
+    writeFileSync(join(root, 'AGENTS.md'), 'PUYA_PROJECT_RULE')
+    writeFileSync(join(skillRoot, 'SKILL.md'), skillText)
+    writeFileSync(join(skillRoot, 'references', 'puya.md'), guideText)
+    const sha = (text: string) => createHash('sha256').update(text).digest('hex')
+    writeFileSync(join(preferences, 'project-resource-grants.json'), JSON.stringify({ workspaces: [{ root, files: [
+      { path: 'AGENTS.md', sha256: sha('PUYA_PROJECT_RULE') },
+      { path: '.agents/skills/produce-mcu-knowledge/SKILL.md', sha256: sha(skillText) },
+      { path: '.agents/skills/produce-mcu-knowledge/references/puya.md', sha256: sha(guideText) },
+    ] }] }))
+    const requests: unknown[] = []
+    const service = await fixture.open(root, [
+      { toolCalls: [
+        { id: 'puya-skill', name: 'read_skill', arguments: { name: 'produce-mcu-knowledge' } },
+        { id: 'puya-guide', name: 'read_skill', arguments: { name: 'produce-mcu-knowledge', path: 'references/puya.md' } },
+      ] },
+      { text: 'done' },
+    ], { env: { MCU_PREFERENCE_DIR: preferences, MCU_STATE_ROOT: stateRoot, MCU_KNOWLEDGE: '0' }, requests })
+    await service.start()
+    expect(await service.createSession('知识', 'knowledge')).toBeTruthy()
+    expect(await service.prompt('制作知识包')).toBe(true)
+    expect(JSON.stringify(requests[0])).toContain('PUYA_PROJECT_RULE')
+    expect(service.snapshot().coding?.toolCalls.find(call => call.id === 'puya-skill')).toMatchObject({
+      status: 'completed', result: expect.stringContaining('PUYA_PROJECT_SKILL'),
+    })
+    expect(service.snapshot().coding?.toolCalls.find(call => call.id === 'puya-guide')).toMatchObject({
+      status: 'completed', result: expect.stringContaining('PUYA_PROJECT_GUIDE'),
+    })
   })
 
   it('keeps an authorized project Skill ahead of a user copy in a standard session', async () => {

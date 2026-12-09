@@ -1,0 +1,30 @@
+{
+  "ipType": "TK",
+  "version": "1.0",
+  "sources": [
+    {
+      "path": "v3/ips/TK/ui/1.0.cjs",
+      "sha256": "0b9fe72e523f8158129d030242b92ba7d78d087e525333218b39fa76b1573987"
+    }
+  ],
+  "gaps": [
+    {
+      "profile": "1.0",
+      "field": "MODE.TouchKeyChannels.TouchKey",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "table"
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.KeyConfig.COPADATA_OUTPUT",
+      "reason": "initial_value_requires_review"
+    }
+  ],
+  "differences": {
+    "added": [],
+    "removed": [],
+    "changed": []
+  }
+}

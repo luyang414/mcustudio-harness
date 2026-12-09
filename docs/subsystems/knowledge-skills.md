@@ -2,6 +2,10 @@
 
 本页定义用户级知识库内容、工程锁、轮次版本、查询与取证。厂商交付约定见知识库源仓的《MCU Studio 资源交付标准》。
 
+厂商仓发布符合本页契约的归档。Studio 使用归档中的清单、入口和文件摘要校验安装，并按工程锁加载相应版本及引用。MCU 系列基础包可声明空 `capabilities`，此时 `references/knowledge/coverage.json` 须有空 `items` 数组，表示尚无已验收的外设专项。
+
+专项 `coverage.json` 声明 `basePackage` 时，归档须附原始 `references/knowledge/base-package-manifest.json`。安装核对基础包 ID、版本和清单指纹，再用基础清单核对继承文件。专项入口、范围、证据索引和目标实例的参数关联可随专项更新，原有文档片段保持为追加前的原始字节。
+
 ## 内容库
 
 - 内容装在 `<MCU_PREFERENCE_DIR>/knowledge/skills/<skill_id>/<version>/`，工程只保存版本锁定。

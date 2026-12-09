@@ -1,0 +1,207 @@
+{
+  "products": [
+    {
+      "part": "EXAMPLE-M0",
+      "package": "QFN8",
+      "fields": [
+        {
+          "field": "Flash (KB)",
+          "value": "16"
+        },
+        {
+          "field": "SRAM (KB)",
+          "value": "4"
+        }
+      ]
+    },
+    {
+      "part": "EXAMPLE-M0-L",
+      "package": "QFN16",
+      "fields": [
+        {
+          "field": "Flash (KB)",
+          "value": "16"
+        },
+        {
+          "field": "SRAM (KB)",
+          "value": "4"
+        }
+      ]
+    }
+  ],
+  "pinouts": [
+    {
+      "package": "QFN8",
+      "parts": [
+        "EXAMPLE-M0"
+      ],
+      "pins": [
+        {
+          "number": 1,
+          "name": "VSS",
+          "functions": []
+        },
+        {
+          "number": 2,
+          "name": "PA2",
+          "pad": "PA2",
+          "functions": [
+            {
+              "instance": "USART1",
+              "signal": "USART1_TX",
+              "af": 1
+            }
+          ]
+        },
+        {
+          "number": 3,
+          "name": "NC3",
+          "functions": []
+        },
+        {
+          "number": 4,
+          "name": "NC4",
+          "functions": []
+        },
+        {
+          "number": 5,
+          "name": "NC5",
+          "functions": []
+        },
+        {
+          "number": 6,
+          "name": "NC6",
+          "functions": []
+        },
+        {
+          "number": 7,
+          "name": "NC7",
+          "functions": []
+        },
+        {
+          "number": 8,
+          "name": "VDD",
+          "functions": []
+        }
+      ]
+    },
+    {
+      "package": "QFN16",
+      "parts": [
+        "EXAMPLE-M0-L"
+      ],
+      "pins": [
+        {
+          "number": 1,
+          "name": "VSS",
+          "functions": []
+        },
+        {
+          "number": 2,
+          "name": "NC2",
+          "functions": []
+        },
+        {
+          "number": 3,
+          "name": "NC3",
+          "functions": []
+        },
+        {
+          "number": 4,
+          "name": "NC4",
+          "functions": []
+        },
+        {
+          "number": 5,
+          "name": "PA2",
+          "pad": "PA2",
+          "functions": [
+            {
+              "instance": "USART1",
+              "signal": "USART1_TX",
+              "af": 1
+            }
+          ]
+        },
+        {
+          "number": 6,
+          "name": "NC6",
+          "functions": []
+        },
+        {
+          "number": 7,
+          "name": "NC7",
+          "functions": []
+        },
+        {
+          "number": 8,
+          "name": "NC8",
+          "functions": []
+        },
+        {
+          "number": 9,
+          "name": "NC9",
+          "functions": []
+        },
+        {
+          "number": 10,
+          "name": "NC10",
+          "functions": []
+        },
+        {
+          "number": 11,
+          "name": "NC11",
+          "functions": []
+        },
+        {
+          "number": 12,
+          "name": "NC12",
+          "functions": []
+        },
+        {
+          "number": 13,
+          "name": "NC13",
+          "functions": []
+        },
+        {
+          "number": 14,
+          "name": "NC14",
+          "functions": []
+        },
+        {
+          "number": 15,
+          "name": "NC15",
+          "functions": []
+        },
+        {
+          "number": 16,
+          "name": "VDD",
+          "functions": []
+        }
+      ]
+    }
+  ],
+  "clock": {
+    "format": "mcu-clock-tree/1",
+    "nodes": [
+      {
+        "id": "PCLK_SRC",
+        "kind": "source",
+        "label": "Example PCLK",
+        "fixedHz": 8000000
+      },
+      {
+        "id": "USART1_CLK",
+        "kind": "output",
+        "label": "USART1",
+        "inid": "PCLK_SRC"
+      }
+    ],
+    "consumerPaths": {
+      "USART1": [
+        "PCLK_SRC",
+        "USART1_CLK"
+      ]
+    }
+  }
+}

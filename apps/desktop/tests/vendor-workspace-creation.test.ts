@@ -4,8 +4,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, expect, it, vi } from 'vitest'
+import { readProjectResourceGrants } from '@mcustudio/workspace-fs'
 import { createVendorWorkspace, vendorWorkspaceParent } from '../src/vendor-workspace-creation.js'
-import { bundledVendorWorkspacePin, vendorWorkspaceResource } from '../src/vendor-workspace-snapshot.js'
+import { bundledVendorWorkspacePin, vendorWorkspaceResource, vendorWorkspaceSkills, vendorWorkspaceSkillReferences } from '../src/vendor-workspace-snapshot.js'
 
 const disk = vi.hoisted(() => ({ blockedPath: undefined as string | undefined }))
 vi.mock('node:fs', async (importOriginal) => {
@@ -42,9 +43,10 @@ function fixture() {
 }
 
 it('creates a standalone Git repo inside a parent repo, preserving the example and snapshot provenance', async () => {
-  const { path, target, request, options } = fixture()
+  const { root, path, target, request, options } = fixture()
   mkdirSync(join(path, '.git'))
-  const receipt = await createVendorWorkspace(request, options)
+  const preferenceRoot = join(root, 'preferences')
+  const receipt = await createVendorWorkspace(request, { ...options, preferenceRoot })
   expect(receipt).toEqual({ projectRoot: target, source: bundledVendorWorkspacePin, git: { status: 'initialized' } })
   expect(existsSync(join(target, '.git', 'HEAD'))).toBe(true)
   for (const file of ['.gitignore', 'workspace-template.json']) {
@@ -55,9 +57,34 @@ it('creates a standalone Git repo inside a parent repo, preserving the example a
     .toMatchObject({ vendor: request.vendorId, templateId: request.vendorId, supports: [] })
   expect(existsSync(join(target, 'vendors', 'vendor'))).toBe(false)
   expect(existsSync(join(target, 'docs', 'vendor-production.md'))).toBe(true)
+  const guidance = '.agents/skills/produce-mcu-knowledge/SKILL.md'
+  expect(readFileSync(join(target, 'AGENTS.md'), 'utf8')).toContain(guidance)
+  expect(readFileSync(join(target, 'CLAUDE.md'), 'utf8')).toContain('@AGENTS.md')
+  expect(readFileSync(join(target, guidance), 'utf8')).toContain('系列基础包')
+  for (const resource of [...vendorWorkspaceSkills, ...vendorWorkspaceSkillReferences]) {
+    expect(readFileSync(join(target, resource))).toEqual(readFileSync(join(snapshotRoot, resource)))
+    expect(readProjectResourceGrants(target, preferenceRoot)).toContainEqual({
+      path: resource, sha256: expect.stringMatching(/^[a-f0-9]{64}$/u),
+    })
+  }
+  const referencePath = 'references/peripherals'
+  const referenceIndex = JSON.parse(readFileSync(join(target, referencePath, 'index.json'), 'utf8'))
+  expect(referenceIndex.peripherals).toContainEqual(expect.objectContaining({
+    ipType: 'USART',
+    versions: [
+      expect.objectContaining({ version: '1.0' }),
+      expect.objectContaining({ version: '3.0' }),
+      expect.objectContaining({ version: '4.0' }),
+    ],
+  }))
+  expect(readFileSync(join(target, `${referencePath}/USART/4.0/parameters.json`)))
+    .toEqual(readFileSync(join(snapshotRoot, `${referencePath}/USART/4.0/parameters.json`)))
+  expect(readFileSync(join(target, '.agents/skills/produce-mcu-peripheral/SKILL.md'), 'utf8')).toContain(referencePath)
+  expect(existsSync(join(target, 'knowledge'))).toBe(false)
   const example = spawnSync(process.execPath, ['examples/minimal-series/verify.mjs'], { cwd: target, encoding: 'utf8' })
   expect(example.status, example.stderr).toBe(0)
   expect(example.stdout).toContain('USART1_TX')
+  expect(example.stdout).toContain('0.0.3-foundation-example.zip')
   expect(readdirSync(path).sort()).toEqual(['.git', request.vendorId])
 })
 

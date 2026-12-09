@@ -1,0 +1,485 @@
+{
+  "ipType": "LPUART",
+  "profiles": {
+    "2.0": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "Mode": {
+              "label": "Mode",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "Asynchronous",
+                  "label": "Asynchronous",
+                  "signals": [
+                    "TX",
+                    "RX"
+                  ]
+                },
+                {
+                  "value": "SingleWire",
+                  "label": "Single Wire(Half-Duplex)",
+                  "signals": [
+                    "TX"
+                  ]
+                },
+                {
+                  "value": "MultiprocessorCommunication",
+                  "label": "Multiprocessor Communication",
+                  "signals": [
+                    "TX",
+                    "RX"
+                  ]
+                }
+              ],
+              "role": "mode",
+              "templateInitial": "disable"
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "parameters": {},
+          "groups": {
+            "BasicParameters": {
+              "label": "Basic Parameters",
+              "parameters": {
+                "BaudRate": {
+                  "label": "Baud Rate (Bits/s)",
+                  "type": "integer",
+                  "min": 245,
+                  "max": 1000000,
+                  "templateInitial": 115200
+                },
+                "StopBits": {
+                  "label": "Stop Bits",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "1",
+                      "label": "1"
+                    },
+                    {
+                      "value": "2",
+                      "label": "2"
+                    }
+                  ],
+                  "templateInitial": "1"
+                },
+                "WordLength": {
+                  "label": "Word Length",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "7",
+                      "label": "7 Bits"
+                    },
+                    {
+                      "value": "8",
+                      "label": "8 Bits"
+                    },
+                    {
+                      "value": "9",
+                      "label": "9 Bits"
+                    }
+                  ],
+                  "templateInitial": "8"
+                },
+                "Parity": {
+                  "label": "Parity",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "None",
+                      "label": "None"
+                    },
+                    {
+                      "value": "Even",
+                      "label": "Even"
+                    },
+                    {
+                      "value": "Odd",
+                      "label": "Odd"
+                    }
+                  ],
+                  "templateInitial": "None"
+                }
+              }
+            },
+            "AdvancedParameters": {
+              "label": "Advanced Parameters",
+              "parameters": {
+                "DataDirection": {
+                  "label": "Data Direction",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "RX",
+                      "label": "Receive Only"
+                    },
+                    {
+                      "value": "TX",
+                      "label": "Transmit Only"
+                    },
+                    {
+                      "value": "TX_RX",
+                      "label": "Receive and Transmit"
+                    }
+                  ],
+                  "templateInitial": "TX_RX"
+                },
+                "ClockPrescaler": {
+                  "label": "Clock Prescaler",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "1",
+                      "label": "1"
+                    },
+                    {
+                      "value": "2",
+                      "label": "2"
+                    },
+                    {
+                      "value": "4",
+                      "label": "4"
+                    },
+                    {
+                      "value": "6",
+                      "label": "6"
+                    },
+                    {
+                      "value": "8",
+                      "label": "8"
+                    },
+                    {
+                      "value": "10",
+                      "label": "10"
+                    },
+                    {
+                      "value": "12",
+                      "label": "12"
+                    },
+                    {
+                      "value": "16",
+                      "label": "16"
+                    },
+                    {
+                      "value": "32",
+                      "label": "32"
+                    },
+                    {
+                      "value": "64",
+                      "label": "64"
+                    },
+                    {
+                      "value": "128",
+                      "label": "128"
+                    },
+                    {
+                      "value": "256",
+                      "label": "256"
+                    }
+                  ],
+                  "templateInitial": "1"
+                },
+                "FifoMode": {
+                  "label": "FIFO Mode",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "disable",
+                      "label": "FIFO mode disable"
+                    },
+                    {
+                      "value": "enable",
+                      "label": "FIFO mode enable"
+                    }
+                  ],
+                  "templateInitial": "disable"
+                },
+                "TxfifoThreshold": {
+                  "label": "Txfifo Threshold",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "1_8",
+                      "label": "TXFIFO reaches 1/8 of its depth"
+                    },
+                    {
+                      "value": "1_4",
+                      "label": "TXFIFO reaches 1/4 of its depth"
+                    },
+                    {
+                      "value": "1_2",
+                      "label": "TXFIFO reaches 1/2 of its depth"
+                    },
+                    {
+                      "value": "3_4",
+                      "label": "TXFIFO reaches 3/4 of its depth"
+                    },
+                    {
+                      "value": "7_8",
+                      "label": "TXFIFO reaches 7/8 of its depth"
+                    },
+                    {
+                      "value": "8_8",
+                      "label": "TXFIFO becomes empty"
+                    }
+                  ],
+                  "templateInitial": "1_8"
+                },
+                "RxfifoThreshold": {
+                  "label": "Rxfifo Threshold",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "1_8",
+                      "label": "RXFIFO reaches 1/8 of its depth"
+                    },
+                    {
+                      "value": "1_4",
+                      "label": "RXFIFO reaches 1/4 of its depth"
+                    },
+                    {
+                      "value": "1_2",
+                      "label": "RXFIFO reaches 1/2 of its depth"
+                    },
+                    {
+                      "value": "3_4",
+                      "label": "RXFIFO reaches 3/4 of its depth"
+                    },
+                    {
+                      "value": "7_8",
+                      "label": "RXFIFO reaches 7/8 of its depth"
+                    },
+                    {
+                      "value": "8_8",
+                      "label": "RXFIFO becomes full"
+                    }
+                  ],
+                  "templateInitial": "1_8"
+                },
+                "WakeUpMethod": {
+                  "label": "Wake Up Method",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "IdleLine",
+                      "label": "Idle Line"
+                    },
+                    {
+                      "value": "AddressMask",
+                      "label": "Address Mask"
+                    }
+                  ],
+                  "templateInitial": "IdleLine",
+                  "appliesWhen": {
+                    "Mode": {
+                      "in": [
+                        "MultiprocessorCommunication"
+                      ]
+                    }
+                  }
+                },
+                "AddressLength": {
+                  "label": "Address Length",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "4",
+                      "label": "4 Bits"
+                    },
+                    {
+                      "value": "7",
+                      "label": "7 Bits"
+                    }
+                  ],
+                  "templateInitial": "4",
+                  "appliesWhen": {
+                    "Mode": {
+                      "in": [
+                        "MultiprocessorCommunication"
+                      ]
+                    },
+                    "WakeUpMethod": {
+                      "eq": "AddressMask"
+                    }
+                  }
+                },
+                "Address": {
+                  "label": "Address",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 255,
+                  "templateInitial": 160,
+                  "format": "hex",
+                  "appliesWhen": {
+                    "Mode": {
+                      "in": [
+                        "MultiprocessorCommunication"
+                      ]
+                    },
+                    "WakeUpMethod": {
+                      "eq": "AddressMask"
+                    }
+                  }
+                }
+              }
+            },
+            "AdvancedFeatures": {
+              "label": "Advanced Features",
+              "parameters": {
+                "TxPinLevelInvert": {
+                  "label": "TX Pin Active Level Inversion",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "Disable",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "Enable",
+                      "label": "Enable"
+                    }
+                  ],
+                  "templateInitial": "Disable"
+                },
+                "RxPinLevelInvert": {
+                  "label": "RX Pin Active Level Inversion",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "Disable",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "Enable",
+                      "label": "Enable"
+                    }
+                  ],
+                  "templateInitial": "Disable"
+                },
+                "DataInvert": {
+                  "label": "Data Inversion",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "Disable",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "Enable",
+                      "label": "Enable"
+                    }
+                  ],
+                  "templateInitial": "Disable"
+                },
+                "Swap": {
+                  "label": "TX and RX Pins Swapping",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "Disable",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "Enable",
+                      "label": "Enable"
+                    }
+                  ],
+                  "templateInitial": "Disable"
+                },
+                "Overrun": {
+                  "label": "Overrun",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "Disable",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "Enable",
+                      "label": "Enable"
+                    }
+                  ],
+                  "templateInitial": "Enable"
+                },
+                "DMADisableonRxError": {
+                  "label": "DMA On Rx Error",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "Disable",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "Enable",
+                      "label": "Enable"
+                    }
+                  ],
+                  "templateInitial": "Enable"
+                },
+                "MSBFirst": {
+                  "label": "MSB First",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "Disable",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "Enable",
+                      "label": "Enable"
+                    }
+                  ],
+                  "templateInitial": "Disable"
+                },
+                "TxoeAlway": {
+                  "label": "Tx OE Always",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "Disable",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "Enable",
+                      "label": "Enable"
+                    }
+                  ],
+                  "templateInitial": "Disable"
+                }
+              }
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    }
+  }
+}

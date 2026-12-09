@@ -1,0 +1,81 @@
+{
+  "ipType": "PWR",
+  "version": "4.0",
+  "sources": [
+    {
+      "path": "v3/ips/PWR/ui/4.0.cjs",
+      "sha256": "45987e0fe9546494cca2e49c3835c1859abd226faeb0b3e036c3e0c14839e2b1"
+    }
+  ],
+  "gaps": [
+    {
+      "profile": "4.0",
+      "field": "Parameter.PVD.Mode",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "4.0",
+      "field": "Parameter.PVD.Filter",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "4.0",
+      "field": "Parameter.PVD.Level",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "4.0",
+      "field": "Parameter.VoltageRegulator.MR",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "4.0",
+      "field": "Parameter.Timing.StopFlashDelay",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "4.0",
+      "field": "Parameter.Timing.StandbyMrReadyDelay",
+      "reason": "dynamic_condition"
+    },
+    {
+      "profile": "4.0",
+      "field": "Parameter.StopWakeup.HsiOnMode",
+      "reason": "dynamic_condition"
+    }
+  ],
+  "differences": {
+    "added": [
+      "Parameter.PVD.Filter",
+      "Parameter.PVD.Level",
+      "Parameter.PVD.Mode",
+      "Parameter.StopWakeup.HsiOnMode",
+      "Parameter.Timing.StandbyMrReadyDelay",
+      "Parameter.Timing.StopFlashDelay"
+    ],
+    "removed": [
+      "MODE.WakeUp.WAKEUP10",
+      "MODE.WakeUp.WAKEUP6",
+      "MODE.WakeUp.WAKEUP7",
+      "MODE.WakeUp.WAKEUP8",
+      "MODE.WakeUp.WAKEUP9",
+      "Parameter.PVDParameter.PVD_Filter",
+      "Parameter.PVDParameter.PVD_Level",
+      "Parameter.PVDParameter.PVD_Mode",
+      "Parameter.PVDParameter.PVD_OutputSelect",
+      "Parameter.Timing.FlashDelay",
+      "Parameter.Timing.PdInterval",
+      "Parameter.Timing.WakeupMrReadyDelay",
+      "Parameter.VoltageRegulator.DLPR",
+      "Parameter.VoltageRegulator.LPR"
+    ],
+    "changed": [
+      "MODE.WakeUp.WAKEUP1",
+      "MODE.WakeUp.WAKEUP2",
+      "MODE.WakeUp.WAKEUP3",
+      "MODE.WakeUp.WAKEUP4",
+      "MODE.WakeUp.WAKEUP5",
+      "Parameter.VoltageRegulator.MR"
+    ]
+  }
+}

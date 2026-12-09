@@ -1,0 +1,870 @@
+{
+  "ipType": "CANFD",
+  "profiles": {
+    "1.0": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "Activated": {
+              "label": "Activated",
+              "type": "boolean",
+              "templateInitial": false,
+              "role": "signal-source",
+              "signals": [
+                "TX",
+                "RX"
+              ]
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "parameters": {},
+          "groups": {
+            "BasicParameters": {
+              "label": "Basic Parameters",
+              "parameters": {
+                "FrameFormat": {
+                  "label": "Frame Format",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "Classic",
+                      "label": "Classic"
+                    },
+                    {
+                      "value": "NoBitRateSwitching",
+                      "label": "FD mode without BitRate Switching"
+                    },
+                    {
+                      "value": "BitRateSwitching",
+                      "label": "FD mode with BitRate Switching"
+                    }
+                  ],
+                  "templateInitial": "Classic"
+                },
+                "FDProtocol": {
+                  "label": "FD mode Protocol",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "ISO_11898",
+                      "label": "ISO-11898"
+                    },
+                    {
+                      "value": "BOSCH",
+                      "label": "BOSCH"
+                    }
+                  ],
+                  "templateInitial": "ISO_11898",
+                  "appliesWhen": {
+                    "FrameFormat": {
+                      "notIn": [
+                        "Classic"
+                      ]
+                    }
+                  }
+                },
+                "Mode": {
+                  "label": "Mode",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "Normal",
+                      "label": "Normal"
+                    },
+                    {
+                      "value": "Operation",
+                      "label": "Restricted Operation"
+                    },
+                    {
+                      "value": "LoopbackNoask",
+                      "label": "Loopback EXT No ACK"
+                    },
+                    {
+                      "value": "LoopbackAsk",
+                      "label": "Loopback EXT ACK"
+                    },
+                    {
+                      "value": "LoopbackInt",
+                      "label": "Loopback INT"
+                    },
+                    {
+                      "value": "Silent",
+                      "label": "Silent"
+                    },
+                    {
+                      "value": "LoopbackSilent",
+                      "label": "Silent Loopback"
+                    }
+                  ],
+                  "role": "mode",
+                  "templateInitial": "Normal"
+                },
+                "DataSyncJumpWidth": {
+                  "label": "Data Sync Jump Width",
+                  "type": "integer",
+                  "min": 1,
+                  "max": 128,
+                  "templateInitial": 4
+                },
+                "DataTimeSeg1": {
+                  "label": "Data Time Seg1",
+                  "type": "integer",
+                  "min": 2,
+                  "max": 257,
+                  "templateInitial": 64
+                },
+                "DataTimeSeg2": {
+                  "label": "Data Time Seg2",
+                  "type": "integer",
+                  "min": 1,
+                  "max": 128,
+                  "templateInitial": 16
+                },
+                "SecondSamplePointOffset": {
+                  "label": "SSP of transmitter delay compensatin(TDC)",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 255,
+                  "templateInitial": 0
+                }
+              }
+            },
+            "BitTimingsParameters": {
+              "label": "Bit Timings Parameters",
+              "parameters": {
+                "Prescaler": {
+                  "label": "Nominal Prescaler",
+                  "type": "integer",
+                  "min": 1,
+                  "max": 32,
+                  "templateInitial": 1
+                },
+                "TimeSegment1": {
+                  "label": "Nominal Time Seg1",
+                  "type": "integer",
+                  "min": 2,
+                  "max": 513,
+                  "templateInitial": 16
+                },
+                "TimeSegment2": {
+                  "label": "Nominal Time Seg2",
+                  "type": "integer",
+                  "min": 1,
+                  "max": 128,
+                  "templateInitial": 4
+                },
+                "SyncJumpWidth": {
+                  "label": "ReSynchronization Jump Width",
+                  "type": "integer",
+                  "min": 1,
+                  "max": 128,
+                  "templateInitial": 4
+                }
+              }
+            },
+            "Filter": {
+              "label": "Filter",
+              "parameters": {},
+              "groups": {
+                "Filter0": {
+                  "label": "Filter Channel 0",
+                  "parameters": {
+                    "Filter0_Enable": {
+                      "label": "Enable",
+                      "type": "boolean",
+                      "templateInitial": false
+                    },
+                    "Filter0_IDType": {
+                      "label": "ID Type",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "Standard",
+                          "label": "Standard"
+                        },
+                        {
+                          "value": "Extended",
+                          "label": "Extended"
+                        }
+                      ],
+                      "templateInitial": "Standard"
+                    },
+                    "Filter0_Rank": {
+                      "label": "Filter Rank",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "Disable",
+                          "label": "Disable"
+                        },
+                        {
+                          "value": "Enable",
+                          "label": "Enable"
+                        }
+                      ],
+                      "templateInitial": "Enable"
+                    },
+                    "Filter0_FilterFormat": {
+                      "label": "Filter Format",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 4294967295,
+                      "templateInitial": 4294967295,
+                      "format": "hex"
+                    },
+                    "Filter0_MaskFormat": {
+                      "label": "Mask Format",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 4294967295,
+                      "templateInitial": 4294967295,
+                      "format": "hex"
+                    }
+                  }
+                },
+                "Filter1": {
+                  "label": "Filter Channel 1",
+                  "parameters": {
+                    "Filter1_Enable": {
+                      "label": "Enable",
+                      "type": "boolean",
+                      "templateInitial": false
+                    },
+                    "Filter1_IDType": {
+                      "label": "ID Type",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "Standard",
+                          "label": "Standard"
+                        },
+                        {
+                          "value": "Extended",
+                          "label": "Extended"
+                        }
+                      ],
+                      "templateInitial": "Standard"
+                    },
+                    "Filter1_Rank": {
+                      "label": "Filter Rank",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "Disable",
+                          "label": "Disable"
+                        },
+                        {
+                          "value": "Enable",
+                          "label": "Enable"
+                        }
+                      ],
+                      "templateInitial": "Enable"
+                    },
+                    "Filter1_FilterFormat": {
+                      "label": "Filter Format",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 4294967295,
+                      "templateInitial": 4294967295,
+                      "format": "hex"
+                    },
+                    "Filter1_MaskFormat": {
+                      "label": "Mask Format",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 4294967295,
+                      "templateInitial": 4294967295,
+                      "format": "hex"
+                    }
+                  }
+                },
+                "Filter2": {
+                  "label": "Filter Channel 2",
+                  "parameters": {
+                    "Filter2_Enable": {
+                      "label": "Enable",
+                      "type": "boolean",
+                      "templateInitial": false
+                    },
+                    "Filter2_IDType": {
+                      "label": "ID Type",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "Standard",
+                          "label": "Standard"
+                        },
+                        {
+                          "value": "Extended",
+                          "label": "Extended"
+                        }
+                      ],
+                      "templateInitial": "Standard"
+                    },
+                    "Filter2_Rank": {
+                      "label": "Filter Rank",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "Disable",
+                          "label": "Disable"
+                        },
+                        {
+                          "value": "Enable",
+                          "label": "Enable"
+                        }
+                      ],
+                      "templateInitial": "Enable"
+                    },
+                    "Filter2_FilterFormat": {
+                      "label": "Filter Format",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 4294967295,
+                      "templateInitial": 4294967295,
+                      "format": "hex"
+                    },
+                    "Filter2_MaskFormat": {
+                      "label": "Mask Format",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 4294967295,
+                      "templateInitial": 4294967295,
+                      "format": "hex"
+                    }
+                  }
+                },
+                "Filter3": {
+                  "label": "Filter Channel 3",
+                  "parameters": {
+                    "Filter3_Enable": {
+                      "label": "Enable",
+                      "type": "boolean",
+                      "templateInitial": false
+                    },
+                    "Filter3_IDType": {
+                      "label": "ID Type",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "Standard",
+                          "label": "Standard"
+                        },
+                        {
+                          "value": "Extended",
+                          "label": "Extended"
+                        }
+                      ],
+                      "templateInitial": "Standard"
+                    },
+                    "Filter3_Rank": {
+                      "label": "Filter Rank",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "Disable",
+                          "label": "Disable"
+                        },
+                        {
+                          "value": "Enable",
+                          "label": "Enable"
+                        }
+                      ],
+                      "templateInitial": "Enable"
+                    },
+                    "Filter3_FilterFormat": {
+                      "label": "Filter Format",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 4294967295,
+                      "templateInitial": 4294967295,
+                      "format": "hex"
+                    },
+                    "Filter3_MaskFormat": {
+                      "label": "Mask Format",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 4294967295,
+                      "templateInitial": 4294967295,
+                      "format": "hex"
+                    }
+                  }
+                },
+                "Filter4": {
+                  "label": "Filter Channel 4",
+                  "parameters": {
+                    "Filter4_Enable": {
+                      "label": "Enable",
+                      "type": "boolean",
+                      "templateInitial": false
+                    },
+                    "Filter4_IDType": {
+                      "label": "ID Type",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "Standard",
+                          "label": "Standard"
+                        },
+                        {
+                          "value": "Extended",
+                          "label": "Extended"
+                        }
+                      ],
+                      "templateInitial": "Standard"
+                    },
+                    "Filter4_Rank": {
+                      "label": "Filter Rank",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "Disable",
+                          "label": "Disable"
+                        },
+                        {
+                          "value": "Enable",
+                          "label": "Enable"
+                        }
+                      ],
+                      "templateInitial": "Enable"
+                    },
+                    "Filter4_FilterFormat": {
+                      "label": "Filter Format",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 4294967295,
+                      "templateInitial": 4294967295,
+                      "format": "hex"
+                    },
+                    "Filter4_MaskFormat": {
+                      "label": "Mask Format",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 4294967295,
+                      "templateInitial": 4294967295,
+                      "format": "hex"
+                    }
+                  }
+                },
+                "Filter5": {
+                  "label": "Filter Channel 5",
+                  "parameters": {
+                    "Filter5_Enable": {
+                      "label": "Enable",
+                      "type": "boolean",
+                      "templateInitial": false
+                    },
+                    "Filter5_IDType": {
+                      "label": "ID Type",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "Standard",
+                          "label": "Standard"
+                        },
+                        {
+                          "value": "Extended",
+                          "label": "Extended"
+                        }
+                      ],
+                      "templateInitial": "Standard"
+                    },
+                    "Filter5_Rank": {
+                      "label": "Filter Rank",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "Disable",
+                          "label": "Disable"
+                        },
+                        {
+                          "value": "Enable",
+                          "label": "Enable"
+                        }
+                      ],
+                      "templateInitial": "Enable"
+                    },
+                    "Filter5_FilterFormat": {
+                      "label": "Filter Format",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 4294967295,
+                      "templateInitial": 4294967295,
+                      "format": "hex"
+                    },
+                    "Filter5_MaskFormat": {
+                      "label": "Mask Format",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 4294967295,
+                      "templateInitial": 4294967295,
+                      "format": "hex"
+                    }
+                  }
+                },
+                "Filter6": {
+                  "label": "Filter Channel 6",
+                  "parameters": {
+                    "Filter6_Enable": {
+                      "label": "Enable",
+                      "type": "boolean",
+                      "templateInitial": false
+                    },
+                    "Filter6_IDType": {
+                      "label": "ID Type",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "Standard",
+                          "label": "Standard"
+                        },
+                        {
+                          "value": "Extended",
+                          "label": "Extended"
+                        }
+                      ],
+                      "templateInitial": "Standard"
+                    },
+                    "Filter6_Rank": {
+                      "label": "Filter Rank",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "Disable",
+                          "label": "Disable"
+                        },
+                        {
+                          "value": "Enable",
+                          "label": "Enable"
+                        }
+                      ],
+                      "templateInitial": "Enable"
+                    },
+                    "Filter6_FilterFormat": {
+                      "label": "Filter Format",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 4294967295,
+                      "templateInitial": 4294967295,
+                      "format": "hex"
+                    },
+                    "Filter6_MaskFormat": {
+                      "label": "Mask Format",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 4294967295,
+                      "templateInitial": 4294967295,
+                      "format": "hex"
+                    }
+                  }
+                },
+                "Filter7": {
+                  "label": "Filter Channel 7",
+                  "parameters": {
+                    "Filter7_Enable": {
+                      "label": "Enable",
+                      "type": "boolean",
+                      "templateInitial": false
+                    },
+                    "Filter7_IDType": {
+                      "label": "ID Type",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "Standard",
+                          "label": "Standard"
+                        },
+                        {
+                          "value": "Extended",
+                          "label": "Extended"
+                        }
+                      ],
+                      "templateInitial": "Standard"
+                    },
+                    "Filter7_Rank": {
+                      "label": "Filter Rank",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "Disable",
+                          "label": "Disable"
+                        },
+                        {
+                          "value": "Enable",
+                          "label": "Enable"
+                        }
+                      ],
+                      "templateInitial": "Enable"
+                    },
+                    "Filter7_FilterFormat": {
+                      "label": "Filter Format",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 4294967295,
+                      "templateInitial": 4294967295,
+                      "format": "hex"
+                    },
+                    "Filter7_MaskFormat": {
+                      "label": "Mask Format",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 4294967295,
+                      "templateInitial": 4294967295,
+                      "format": "hex"
+                    }
+                  }
+                },
+                "Filter8": {
+                  "label": "Filter Channel 8",
+                  "parameters": {
+                    "Filter8_Enable": {
+                      "label": "Enable",
+                      "type": "boolean",
+                      "templateInitial": false
+                    },
+                    "Filter8_IDType": {
+                      "label": "ID Type",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "Standard",
+                          "label": "Standard"
+                        },
+                        {
+                          "value": "Extended",
+                          "label": "Extended"
+                        }
+                      ],
+                      "templateInitial": "Standard"
+                    },
+                    "Filter8_Rank": {
+                      "label": "Filter Rank",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "Disable",
+                          "label": "Disable"
+                        },
+                        {
+                          "value": "Enable",
+                          "label": "Enable"
+                        }
+                      ],
+                      "templateInitial": "Enable"
+                    },
+                    "Filter8_FilterFormat": {
+                      "label": "Filter Format",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 4294967295,
+                      "templateInitial": 4294967295,
+                      "format": "hex"
+                    },
+                    "Filter8_MaskFormat": {
+                      "label": "Mask Format",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 4294967295,
+                      "templateInitial": 4294967295,
+                      "format": "hex"
+                    }
+                  }
+                },
+                "Filter9": {
+                  "label": "Filter Channel 9",
+                  "parameters": {
+                    "Filter9_Enable": {
+                      "label": "Enable",
+                      "type": "boolean",
+                      "templateInitial": false
+                    },
+                    "Filter9_IDType": {
+                      "label": "ID Type",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "Standard",
+                          "label": "Standard"
+                        },
+                        {
+                          "value": "Extended",
+                          "label": "Extended"
+                        }
+                      ],
+                      "templateInitial": "Standard"
+                    },
+                    "Filter9_Rank": {
+                      "label": "Filter Rank",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "Disable",
+                          "label": "Disable"
+                        },
+                        {
+                          "value": "Enable",
+                          "label": "Enable"
+                        }
+                      ],
+                      "templateInitial": "Enable"
+                    },
+                    "Filter9_FilterFormat": {
+                      "label": "Filter Format",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 4294967295,
+                      "templateInitial": 4294967295,
+                      "format": "hex"
+                    },
+                    "Filter9_MaskFormat": {
+                      "label": "Mask Format",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 4294967295,
+                      "templateInitial": 4294967295,
+                      "format": "hex"
+                    }
+                  }
+                },
+                "Filter10": {
+                  "label": "Filter Channel 10",
+                  "parameters": {
+                    "Filter10_Enable": {
+                      "label": "Enable",
+                      "type": "boolean",
+                      "templateInitial": false
+                    },
+                    "Filter10_IDType": {
+                      "label": "ID Type",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "Standard",
+                          "label": "Standard"
+                        },
+                        {
+                          "value": "Extended",
+                          "label": "Extended"
+                        }
+                      ],
+                      "templateInitial": "Standard"
+                    },
+                    "Filter10_Rank": {
+                      "label": "Filter Rank",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "Disable",
+                          "label": "Disable"
+                        },
+                        {
+                          "value": "Enable",
+                          "label": "Enable"
+                        }
+                      ],
+                      "templateInitial": "Enable"
+                    },
+                    "Filter10_FilterFormat": {
+                      "label": "Filter Format",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 4294967295,
+                      "templateInitial": 4294967295,
+                      "format": "hex"
+                    },
+                    "Filter10_MaskFormat": {
+                      "label": "Mask Format",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 4294967295,
+                      "templateInitial": 4294967295,
+                      "format": "hex"
+                    }
+                  }
+                },
+                "Filter11": {
+                  "label": "Filter Channel 11",
+                  "parameters": {
+                    "Filter11_Enable": {
+                      "label": "Enable",
+                      "type": "boolean",
+                      "templateInitial": false
+                    },
+                    "Filter11_IDType": {
+                      "label": "ID Type",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "Standard",
+                          "label": "Standard"
+                        },
+                        {
+                          "value": "Extended",
+                          "label": "Extended"
+                        }
+                      ],
+                      "templateInitial": "Standard"
+                    },
+                    "Filter11_Rank": {
+                      "label": "Filter Rank",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "Disable",
+                          "label": "Disable"
+                        },
+                        {
+                          "value": "Enable",
+                          "label": "Enable"
+                        }
+                      ],
+                      "templateInitial": "Enable"
+                    },
+                    "Filter11_FilterFormat": {
+                      "label": "Filter Format",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 4294967295,
+                      "templateInitial": 4294967295,
+                      "format": "hex"
+                    },
+                    "Filter11_MaskFormat": {
+                      "label": "Mask Format",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 4294967295,
+                      "templateInitial": 4294967295,
+                      "format": "hex"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    }
+  }
+}

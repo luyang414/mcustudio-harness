@@ -1,0 +1,2507 @@
+{
+  "ipType": "TK",
+  "profiles": {
+    "1.0": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {},
+          "groups": {
+            "TouchKeyChannels": {
+              "label": "Touch Key Channels",
+              "parameters": {}
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "parameters": {},
+          "groups": {
+            "BaseConfig": {
+              "label": "Base Configuration",
+              "parameters": {
+                "EXTCMOD": {
+                  "label": "EXTCMOD",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "0",
+                      "label": "internal"
+                    },
+                    {
+                      "value": "1",
+                      "label": "external"
+                    }
+                  ],
+                  "templateInitial": "0"
+                },
+                "VREF": {
+                  "label": "VREF",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "0",
+                      "label": "0.6V"
+                    },
+                    {
+                      "value": "1",
+                      "label": "1.0V"
+                    },
+                    {
+                      "value": "2",
+                      "label": "1.5V"
+                    },
+                    {
+                      "value": "3",
+                      "label": "2.0V"
+                    }
+                  ],
+                  "templateInitial": "3"
+                },
+                "IDAC0": {
+                  "label": "IDAC0",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "0",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "1",
+                      "label": "Enable"
+                    }
+                  ],
+                  "templateInitial": "1"
+                },
+                "FILTER_COEFF": {
+                  "label": "Filter Coeff",
+                  "type": "integer",
+                  "min": 1,
+                  "max": 200,
+                  "templateInitial": 25
+                },
+                "SW_MODE": {
+                  "label": "Sw Mode",
+                  "type": "boolean",
+                  "templateInitial": false
+                },
+                "PWMM_PRS_LFSRW": {
+                  "label": "PWMM PRS LFSRW",
+                  "type": "integer",
+                  "min": 1,
+                  "max": 15,
+                  "templateInitial": 8,
+                  "appliesWhen": {
+                    "SW_MODE": {
+                      "eq": true
+                    }
+                  }
+                },
+                "PWMM_PRS_SEED": {
+                  "label": "PWMM PRS SEED",
+                  "type": "integer",
+                  "min": 1,
+                  "max": 255,
+                  "templateInitial": 8,
+                  "appliesWhen": {
+                    "SW_MODE": {
+                      "eq": true
+                    }
+                  }
+                }
+              }
+            },
+            "KeyConfig": {
+              "label": "Key Configuration",
+              "parameters": {
+                "SW_DIV": {
+                  "label": "SW DIV",
+                  "type": "integer",
+                  "min": 1,
+                  "max": 511,
+                  "templateInitial": 8
+                },
+                "WIN": {
+                  "label": "WIN",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 65535,
+                  "templateInitial": 12000
+                },
+                "FINGER_PRESS_DEBOUNCE_CNT": {
+                  "label": "Finger Press Debounce Count",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 50,
+                  "templateInitial": 3
+                },
+                "FINGER_RELEASE_DEBOUNCE_CNT": {
+                  "label": "Finger Release Debounce Count",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 50,
+                  "templateInitial": 3
+                },
+                "BASELINE_TRACE_UP_STEP_TIME": {
+                  "label": "Baseline Trace Up Step Time",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 1000,
+                  "templateInitial": 500
+                },
+                "BASELINE_TRACE_DN_STEP_TIME": {
+                  "label": "Baseline Trace Down Step Time",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 1000,
+                  "templateInitial": 200
+                },
+                "KEY_OUT_MAX_TIME": {
+                  "label": "Key Out Max Time",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 1000,
+                  "templateInitial": 500
+                },
+                "RELEASE_RATE": {
+                  "label": "Release Rate",
+                  "type": "integer",
+                  "min": 50,
+                  "max": 90,
+                  "templateInitial": 75
+                },
+                "BASELINE_TRACE_MODE_DEF": {
+                  "label": "Baseline Trace Mode",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "0",
+                      "label": "MODE0"
+                    },
+                    {
+                      "value": "1",
+                      "label": "MODE1"
+                    }
+                  ],
+                  "templateInitial": "0"
+                },
+                "SIGLE_KEY_TRIGGER": {
+                  "label": "Single Key Trigger",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "0",
+                      "label": "DISABLE"
+                    },
+                    {
+                      "value": "1",
+                      "label": "ENABLE"
+                    }
+                  ],
+                  "templateInitial": "0"
+                },
+                "MAX_TRIGGER_KEY_CNT": {
+                  "label": "Max Trigger Key Count",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 8,
+                  "templateInitial": 0
+                },
+                "SYNC_SENSITVITY": {
+                  "label": "Sync Sensitivity",
+                  "type": "boolean",
+                  "templateInitial": false
+                },
+                "SYNC_SENSITVITY_WIN": {
+                  "label": "Sync Sensitivity Window",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 65535,
+                  "templateInitial": 2400,
+                  "appliesWhen": {
+                    "SYNC_SENSITVITY": {
+                      "eq": true
+                    }
+                  }
+                },
+                "SYNC_SENSITVITY_COEFF": {
+                  "label": "Sync Sensitivity Coefficient",
+                  "type": "integer",
+                  "min": 6,
+                  "max": 100,
+                  "templateInitial": 10,
+                  "appliesWhen": {
+                    "SYNC_SENSITVITY": {
+                      "eq": true
+                    }
+                  }
+                },
+                "COPA_ENABLE": {
+                  "label": "COPA Enable",
+                  "type": "boolean",
+                  "templateInitial": true,
+                  "appliesWhen": {
+                    "WATER_PROOF_EN": {
+                      "eq": false
+                    }
+                  }
+                },
+                "CONFIG_VCC1": {
+                  "label": "VCC1",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "0",
+                      "label": "1.6V"
+                    },
+                    {
+                      "value": "1",
+                      "label": "2.0V"
+                    },
+                    {
+                      "value": "2",
+                      "label": "2.4V"
+                    },
+                    {
+                      "value": "3",
+                      "label": "2.8V"
+                    },
+                    {
+                      "value": "4",
+                      "label": "3.2V"
+                    },
+                    {
+                      "value": "5",
+                      "label": "3.6V"
+                    },
+                    {
+                      "value": "6",
+                      "label": "4.0V"
+                    },
+                    {
+                      "value": "7",
+                      "label": "4.4V"
+                    }
+                  ],
+                  "templateInitial": "1",
+                  "appliesWhen": {
+                    "COPA_ENABLE": {
+                      "eq": true
+                    }
+                  }
+                },
+                "COPADATA_OUTPUT": {
+                  "label": "Copadata Output",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "0",
+                      "label": "Low"
+                    },
+                    {
+                      "value": "1",
+                      "label": "High"
+                    },
+                    {
+                      "value": "2",
+                      "label": "Contrary"
+                    },
+                    {
+                      "value": "3",
+                      "label": "Identical"
+                    },
+                    {
+                      "value": "4",
+                      "label": "Floating"
+                    }
+                  ],
+                  "appliesWhen": {
+                    "COPA_ENABLE": {
+                      "eq": true
+                    },
+                    "WATER_PROOF_EN": {
+                      "eq": false
+                    }
+                  }
+                }
+              }
+            },
+            "SliderConfig": {
+              "label": "Slider Configuration",
+              "parameters": {
+                "SLIDER_SW_DIV": {
+                  "label": "Slider SW Div",
+                  "type": "integer",
+                  "min": 1,
+                  "max": 511,
+                  "templateInitial": 3
+                },
+                "SLIDER_CONFIG_WIN": {
+                  "label": "Slider Configuration Win",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 65535,
+                  "templateInitial": 6000
+                },
+                "SLIDER_PRESS_DEBOUNCE_CNT": {
+                  "label": "Slider Press Debounce Cnt",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 50,
+                  "templateInitial": 3
+                },
+                "SLIDER_RELEASE_DEBOUNCE_CNT": {
+                  "label": "Slider Release Debounce Cnt",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 50,
+                  "templateInitial": 3
+                },
+                "SLIDER_BASELINE_TRACE_UP_STEP_TIME": {
+                  "label": "Slider Baseline Trace Up Step Time",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 1000,
+                  "templateInitial": 500
+                },
+                "SLIDER_BASELINE_TRACE_DN_STEP_TIME": {
+                  "label": "Slider Baseline Trace Down Step Time",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 1000,
+                  "templateInitial": 200
+                },
+                "SLIDER_OUT_MAX_TIME": {
+                  "label": "Slider Out Max Time",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 120000,
+                  "templateInitial": 30000
+                }
+              }
+            },
+            "TouchSleepConfig": {
+              "label": "Touch Sleep Configuration",
+              "parameters": {
+                "TouchSleepEn": {
+                  "label": "Touch Sleep Enable",
+                  "type": "boolean",
+                  "templateInitial": false
+                },
+                "ENTER_SLEEPTIME": {
+                  "label": "Touch Sleep Enter Sleep Time",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 65535,
+                  "templateInitial": 200,
+                  "appliesWhen": {
+                    "TouchSleepEn": {
+                      "eq": true
+                    }
+                  }
+                },
+                "LP_NORMRMALDELTA": {
+                  "label": "Wake-up Threshold Value",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 65535,
+                  "templateInitial": 15,
+                  "appliesWhen": {
+                    "TouchSleepEn": {
+                      "eq": true
+                    }
+                  }
+                },
+                "CONFIG_LP_FITER_CNT": {
+                  "label": "Wake-up Filter Count",
+                  "type": "integer",
+                  "min": 1,
+                  "max": 10,
+                  "templateInitial": 3,
+                  "appliesWhen": {
+                    "TouchSleepEn": {
+                      "eq": true
+                    }
+                  }
+                },
+                "CONFIG_LP_FITER_TICK": {
+                  "label": "Wake-up Filter Interval",
+                  "type": "integer",
+                  "min": 1,
+                  "max": 50,
+                  "templateInitial": 5,
+                  "appliesWhen": {
+                    "TouchSleepEn": {
+                      "eq": true
+                    }
+                  }
+                },
+                "CONFIG_LP_WIN": {
+                  "label": "Scan Window",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 65535,
+                  "templateInitial": 6000,
+                  "appliesWhen": {
+                    "TouchSleepEn": {
+                      "eq": true
+                    }
+                  }
+                },
+                "CONFIG_LP_SW_DIV": {
+                  "label": "Scan Window Divider",
+                  "type": "integer",
+                  "min": 1,
+                  "max": 511,
+                  "templateInitial": 8,
+                  "appliesWhen": {
+                    "TouchSleepEn": {
+                      "eq": true
+                    }
+                  }
+                },
+                "CONFIG_LPVREF": {
+                  "label": "Reference Voltage",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "0",
+                      "label": "0.6V"
+                    },
+                    {
+                      "value": "1",
+                      "label": "1.0V"
+                    },
+                    {
+                      "value": "2",
+                      "label": "1.5V"
+                    },
+                    {
+                      "value": "3",
+                      "label": "2.0V"
+                    }
+                  ],
+                  "templateInitial": "0",
+                  "appliesWhen": {
+                    "TouchSleepEn": {
+                      "eq": true
+                    }
+                  }
+                },
+                "STOP_DEBUG": {
+                  "label": "STOP Debug Enable",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "0",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "1",
+                      "label": "Enable"
+                    }
+                  ],
+                  "templateInitial": "0",
+                  "appliesWhen": {
+                    "TouchSleepEn": {
+                      "eq": true
+                    }
+                  }
+                },
+                "TK_WAKEUP_CLK": {
+                  "label": "Wakeup Clock Source",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "0",
+                      "label": "LPTIM1"
+                    },
+                    {
+                      "value": "1",
+                      "label": "LPTIM2"
+                    }
+                  ],
+                  "templateInitial": "0",
+                  "appliesWhen": {
+                    "TouchSleepEn": {
+                      "eq": true
+                    }
+                  }
+                }
+              }
+            },
+            "InfinityReferenceConfig": {
+              "label": "Infinity Reference Configuration",
+              "parameters": {
+                "REF_CH_EN": {
+                  "label": "Internal Reference Enable",
+                  "type": "boolean",
+                  "templateInitial": false
+                },
+                "REF_CH_THD": {
+                  "label": "Noise Threshold",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 2000,
+                  "templateInitial": 10,
+                  "appliesWhen": {
+                    "REF_CH_EN": {
+                      "eq": true
+                    }
+                  }
+                }
+              }
+            },
+            "WaterproofModeConfiguration": {
+              "label": "Waterproof Mode Configuration",
+              "parameters": {
+                "WATER_PROOF_EN": {
+                  "label": "Waterproof Mode Enable ",
+                  "type": "boolean",
+                  "templateInitial": false
+                },
+                "WATER_SHIELD_CH": {
+                  "label": "Water Shield Channel",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "0",
+                      "label": "TK0"
+                    },
+                    {
+                      "value": "1",
+                      "label": "TK1"
+                    },
+                    {
+                      "value": "2",
+                      "label": "TK2"
+                    },
+                    {
+                      "value": "3",
+                      "label": "TK3"
+                    },
+                    {
+                      "value": "4",
+                      "label": "TK4"
+                    },
+                    {
+                      "value": "5",
+                      "label": "TK5"
+                    },
+                    {
+                      "value": "6",
+                      "label": "TK6"
+                    },
+                    {
+                      "value": "7",
+                      "label": "TK7"
+                    },
+                    {
+                      "value": "8",
+                      "label": "TK8"
+                    },
+                    {
+                      "value": "9",
+                      "label": "TK9"
+                    },
+                    {
+                      "value": "10",
+                      "label": "TK10"
+                    },
+                    {
+                      "value": "11",
+                      "label": "TK11"
+                    },
+                    {
+                      "value": "12",
+                      "label": "TK12"
+                    },
+                    {
+                      "value": "13",
+                      "label": "TK13"
+                    },
+                    {
+                      "value": "14",
+                      "label": "TK14"
+                    },
+                    {
+                      "value": "15",
+                      "label": "TK15"
+                    },
+                    {
+                      "value": "16",
+                      "label": "TK16"
+                    },
+                    {
+                      "value": "17",
+                      "label": "TK17"
+                    },
+                    {
+                      "value": "18",
+                      "label": "TK18"
+                    },
+                    {
+                      "value": "19",
+                      "label": "TK19"
+                    },
+                    {
+                      "value": "20",
+                      "label": "TK20"
+                    },
+                    {
+                      "value": "21",
+                      "label": "TK21"
+                    },
+                    {
+                      "value": "22",
+                      "label": "TK22"
+                    },
+                    {
+                      "value": "23",
+                      "label": "TK23"
+                    },
+                    {
+                      "value": "24",
+                      "label": "TK24"
+                    },
+                    {
+                      "value": "25",
+                      "label": "TK25"
+                    },
+                    {
+                      "value": "26",
+                      "label": "TK26"
+                    },
+                    {
+                      "value": "27",
+                      "label": "TK27"
+                    },
+                    {
+                      "value": "28",
+                      "label": "TK28"
+                    },
+                    {
+                      "value": "29",
+                      "label": "TK29"
+                    },
+                    {
+                      "value": "30",
+                      "label": "TK30"
+                    },
+                    {
+                      "value": "31",
+                      "label": "TK31"
+                    },
+                    {
+                      "value": "32",
+                      "label": "TK32"
+                    },
+                    {
+                      "value": "33",
+                      "label": "NO_PIN"
+                    }
+                  ],
+                  "templateInitial": "0",
+                  "appliesWhen": {
+                    "WATER_PROOF_EN": {
+                      "eq": true
+                    }
+                  }
+                },
+                "WATER_PROOF_MODE": {
+                  "label": "Water Proof Mode",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "0",
+                      "label": "Normal"
+                    },
+                    {
+                      "value": "1",
+                      "label": "Mask"
+                    }
+                  ],
+                  "templateInitial": "0",
+                  "appliesWhen": {
+                    "WATER_PROOF_EN": {
+                      "eq": true
+                    }
+                  }
+                },
+                "DUSTERCLOTH_EN": {
+                  "label": "Waterproof Mode Enable ",
+                  "type": "boolean",
+                  "templateInitial": false,
+                  "appliesWhen": {
+                    "WATER_PROOF_EN": {
+                      "eq": true
+                    }
+                  }
+                },
+                "DUSTERCLOTH_THD": {
+                  "label": "Wet cloth judge threshold",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 1000,
+                  "templateInitial": 85,
+                  "appliesWhen": {
+                    "DUSTERCLOTH_EN": {
+                      "eq": true
+                    }
+                  }
+                }
+              }
+            },
+            "TouchTheWaterDetectionConfiguration": {
+              "label": "Touch The Water Detection Configuration",
+              "parameters": {
+                "WATER_DETECT_EN": {
+                  "label": "Water Detect Enable",
+                  "type": "boolean",
+                  "templateInitial": false
+                },
+                "WATER_REF_CH": {
+                  "label": "Water Ref Channel",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "0",
+                      "label": "TK0"
+                    },
+                    {
+                      "value": "1",
+                      "label": "TK1"
+                    },
+                    {
+                      "value": "2",
+                      "label": "TK2"
+                    },
+                    {
+                      "value": "3",
+                      "label": "TK3"
+                    },
+                    {
+                      "value": "4",
+                      "label": "TK4"
+                    },
+                    {
+                      "value": "5",
+                      "label": "TK5"
+                    },
+                    {
+                      "value": "6",
+                      "label": "TK6"
+                    },
+                    {
+                      "value": "7",
+                      "label": "TK7"
+                    },
+                    {
+                      "value": "8",
+                      "label": "TK8"
+                    },
+                    {
+                      "value": "9",
+                      "label": "TK9"
+                    },
+                    {
+                      "value": "10",
+                      "label": "TK10"
+                    },
+                    {
+                      "value": "11",
+                      "label": "TK11"
+                    },
+                    {
+                      "value": "12",
+                      "label": "TK12"
+                    },
+                    {
+                      "value": "13",
+                      "label": "TK13"
+                    },
+                    {
+                      "value": "14",
+                      "label": "TK14"
+                    },
+                    {
+                      "value": "15",
+                      "label": "TK15"
+                    },
+                    {
+                      "value": "16",
+                      "label": "TK16"
+                    },
+                    {
+                      "value": "17",
+                      "label": "TK17"
+                    },
+                    {
+                      "value": "18",
+                      "label": "TK18"
+                    },
+                    {
+                      "value": "19",
+                      "label": "TK19"
+                    },
+                    {
+                      "value": "20",
+                      "label": "TK20"
+                    },
+                    {
+                      "value": "21",
+                      "label": "TK21"
+                    },
+                    {
+                      "value": "22",
+                      "label": "TK22"
+                    },
+                    {
+                      "value": "23",
+                      "label": "TK23"
+                    },
+                    {
+                      "value": "24",
+                      "label": "TK24"
+                    },
+                    {
+                      "value": "25",
+                      "label": "TK25"
+                    },
+                    {
+                      "value": "26",
+                      "label": "TK26"
+                    },
+                    {
+                      "value": "27",
+                      "label": "TK27"
+                    },
+                    {
+                      "value": "28",
+                      "label": "TK28"
+                    },
+                    {
+                      "value": "29",
+                      "label": "TK29"
+                    },
+                    {
+                      "value": "30",
+                      "label": "TK30"
+                    },
+                    {
+                      "value": "31",
+                      "label": "TK31"
+                    },
+                    {
+                      "value": "32",
+                      "label": "TK32"
+                    }
+                  ],
+                  "templateInitial": "0",
+                  "appliesWhen": {
+                    "WATER_DETECT_EN": {
+                      "eq": true
+                    }
+                  }
+                },
+                "WATER_NOISE": {
+                  "label": "Water Noise",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 100,
+                  "templateInitial": 15,
+                  "appliesWhen": {
+                    "WATER_DETECT_EN": {
+                      "eq": true
+                    }
+                  }
+                },
+                "WATER_SW_DIV": {
+                  "label": "Water SW Div",
+                  "type": "integer",
+                  "min": 1,
+                  "max": 511,
+                  "templateInitial": 8,
+                  "appliesWhen": {
+                    "WATER_DETECT_EN": {
+                      "eq": true
+                    }
+                  }
+                },
+                "CONFIG_WATER_WIN": {
+                  "label": "Config Water Win",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 65535,
+                  "templateInitial": 12000,
+                  "appliesWhen": {
+                    "WATER_DETECT_EN": {
+                      "eq": true
+                    }
+                  }
+                }
+              },
+              "groups": {
+                "WaterDetect0": {
+                  "label": "Water Detect 0",
+                  "parameters": {
+                    "WATER_DETECT0_ENABLE": {
+                      "label": "Water Detect 0 Enable",
+                      "type": "boolean",
+                      "templateInitial": false,
+                      "appliesWhen": {
+                        "WATER_DETECT_EN": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "WATER_DETECT_CH0": {
+                      "label": "Water Detect Channel 0",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "0",
+                          "label": "TK0"
+                        },
+                        {
+                          "value": "1",
+                          "label": "TK1"
+                        },
+                        {
+                          "value": "2",
+                          "label": "TK2"
+                        },
+                        {
+                          "value": "3",
+                          "label": "TK3"
+                        },
+                        {
+                          "value": "4",
+                          "label": "TK4"
+                        },
+                        {
+                          "value": "5",
+                          "label": "TK5"
+                        },
+                        {
+                          "value": "6",
+                          "label": "TK6"
+                        },
+                        {
+                          "value": "7",
+                          "label": "TK7"
+                        },
+                        {
+                          "value": "8",
+                          "label": "TK8"
+                        },
+                        {
+                          "value": "9",
+                          "label": "TK9"
+                        },
+                        {
+                          "value": "10",
+                          "label": "TK10"
+                        },
+                        {
+                          "value": "11",
+                          "label": "TK11"
+                        },
+                        {
+                          "value": "12",
+                          "label": "TK12"
+                        },
+                        {
+                          "value": "13",
+                          "label": "TK13"
+                        },
+                        {
+                          "value": "14",
+                          "label": "TK14"
+                        },
+                        {
+                          "value": "15",
+                          "label": "TK15"
+                        },
+                        {
+                          "value": "16",
+                          "label": "TK16"
+                        },
+                        {
+                          "value": "17",
+                          "label": "TK17"
+                        },
+                        {
+                          "value": "18",
+                          "label": "TK18"
+                        },
+                        {
+                          "value": "19",
+                          "label": "TK19"
+                        },
+                        {
+                          "value": "20",
+                          "label": "TK20"
+                        },
+                        {
+                          "value": "21",
+                          "label": "TK21"
+                        },
+                        {
+                          "value": "22",
+                          "label": "TK22"
+                        },
+                        {
+                          "value": "23",
+                          "label": "TK23"
+                        },
+                        {
+                          "value": "24",
+                          "label": "TK24"
+                        },
+                        {
+                          "value": "25",
+                          "label": "TK25"
+                        },
+                        {
+                          "value": "26",
+                          "label": "TK26"
+                        },
+                        {
+                          "value": "27",
+                          "label": "TK27"
+                        },
+                        {
+                          "value": "28",
+                          "label": "TK28"
+                        },
+                        {
+                          "value": "29",
+                          "label": "TK29"
+                        },
+                        {
+                          "value": "30",
+                          "label": "TK30"
+                        },
+                        {
+                          "value": "31",
+                          "label": "TK31"
+                        },
+                        {
+                          "value": "32",
+                          "label": "TK32"
+                        }
+                      ],
+                      "templateInitial": "0",
+                      "appliesWhen": {
+                        "WATER_DETECT_EN": {
+                          "eq": true
+                        },
+                        "WATER_DETECT0_ENABLE": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "WATER_THD0": {
+                      "label": "Water Threshold 0",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 1000,
+                      "templateInitial": 200,
+                      "appliesWhen": {
+                        "WATER_DETECT_EN": {
+                          "eq": true
+                        },
+                        "WATER_DETECT0_ENABLE": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "CALIBRATION_VALUE0": {
+                      "label": "Calibration Value 0",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 10000,
+                      "templateInitial": 941,
+                      "appliesWhen": {
+                        "WATER_DETECT_EN": {
+                          "eq": true
+                        },
+                        "WATER_DETECT0_ENABLE": {
+                          "eq": true
+                        }
+                      }
+                    }
+                  }
+                },
+                "WaterDetect1": {
+                  "label": "Water Detect 1",
+                  "parameters": {
+                    "WATER_DETECT1_ENABLE": {
+                      "label": "Water Detect 1 Enable",
+                      "type": "boolean",
+                      "templateInitial": false,
+                      "appliesWhen": {
+                        "WATER_DETECT_EN": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "WATER_DETECT_CH1": {
+                      "label": "Water Detect Channel 1",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "0",
+                          "label": "TK0"
+                        },
+                        {
+                          "value": "1",
+                          "label": "TK1"
+                        },
+                        {
+                          "value": "2",
+                          "label": "TK2"
+                        },
+                        {
+                          "value": "3",
+                          "label": "TK3"
+                        },
+                        {
+                          "value": "4",
+                          "label": "TK4"
+                        },
+                        {
+                          "value": "5",
+                          "label": "TK5"
+                        },
+                        {
+                          "value": "6",
+                          "label": "TK6"
+                        },
+                        {
+                          "value": "7",
+                          "label": "TK7"
+                        },
+                        {
+                          "value": "8",
+                          "label": "TK8"
+                        },
+                        {
+                          "value": "9",
+                          "label": "TK9"
+                        },
+                        {
+                          "value": "10",
+                          "label": "TK10"
+                        },
+                        {
+                          "value": "11",
+                          "label": "TK11"
+                        },
+                        {
+                          "value": "12",
+                          "label": "TK12"
+                        },
+                        {
+                          "value": "13",
+                          "label": "TK13"
+                        },
+                        {
+                          "value": "14",
+                          "label": "TK14"
+                        },
+                        {
+                          "value": "15",
+                          "label": "TK15"
+                        },
+                        {
+                          "value": "16",
+                          "label": "TK16"
+                        },
+                        {
+                          "value": "17",
+                          "label": "TK17"
+                        },
+                        {
+                          "value": "18",
+                          "label": "TK18"
+                        },
+                        {
+                          "value": "19",
+                          "label": "TK19"
+                        },
+                        {
+                          "value": "20",
+                          "label": "TK20"
+                        },
+                        {
+                          "value": "21",
+                          "label": "TK21"
+                        },
+                        {
+                          "value": "22",
+                          "label": "TK22"
+                        },
+                        {
+                          "value": "23",
+                          "label": "TK23"
+                        },
+                        {
+                          "value": "24",
+                          "label": "TK24"
+                        },
+                        {
+                          "value": "25",
+                          "label": "TK25"
+                        },
+                        {
+                          "value": "26",
+                          "label": "TK26"
+                        },
+                        {
+                          "value": "27",
+                          "label": "TK27"
+                        },
+                        {
+                          "value": "28",
+                          "label": "TK28"
+                        },
+                        {
+                          "value": "29",
+                          "label": "TK29"
+                        },
+                        {
+                          "value": "30",
+                          "label": "TK30"
+                        },
+                        {
+                          "value": "31",
+                          "label": "TK31"
+                        },
+                        {
+                          "value": "32",
+                          "label": "TK32"
+                        }
+                      ],
+                      "templateInitial": "0",
+                      "appliesWhen": {
+                        "WATER_DETECT_EN": {
+                          "eq": true
+                        },
+                        "WATER_DETECT1_ENABLE": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "WATER_THD1": {
+                      "label": "Water Threshold 1",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 1000,
+                      "templateInitial": 200,
+                      "appliesWhen": {
+                        "WATER_DETECT_EN": {
+                          "eq": true
+                        },
+                        "WATER_DETECT1_ENABLE": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "CALIBRATION_VALUE1": {
+                      "label": "Calibration Value 1",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 10000,
+                      "templateInitial": 941,
+                      "appliesWhen": {
+                        "WATER_DETECT_EN": {
+                          "eq": true
+                        },
+                        "WATER_DETECT1_ENABLE": {
+                          "eq": true
+                        }
+                      }
+                    }
+                  }
+                },
+                "WaterDetect2": {
+                  "label": "Water Detect 2",
+                  "parameters": {
+                    "WATER_DETECT2_ENABLE": {
+                      "label": "Water Detect 2 Enable",
+                      "type": "boolean",
+                      "templateInitial": false,
+                      "appliesWhen": {
+                        "WATER_DETECT_EN": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "WATER_DETECT_CH2": {
+                      "label": "Water Detect Channel 2",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "0",
+                          "label": "TK0"
+                        },
+                        {
+                          "value": "1",
+                          "label": "TK1"
+                        },
+                        {
+                          "value": "2",
+                          "label": "TK2"
+                        },
+                        {
+                          "value": "3",
+                          "label": "TK3"
+                        },
+                        {
+                          "value": "4",
+                          "label": "TK4"
+                        },
+                        {
+                          "value": "5",
+                          "label": "TK5"
+                        },
+                        {
+                          "value": "6",
+                          "label": "TK6"
+                        },
+                        {
+                          "value": "7",
+                          "label": "TK7"
+                        },
+                        {
+                          "value": "8",
+                          "label": "TK8"
+                        },
+                        {
+                          "value": "9",
+                          "label": "TK9"
+                        },
+                        {
+                          "value": "10",
+                          "label": "TK10"
+                        },
+                        {
+                          "value": "11",
+                          "label": "TK11"
+                        },
+                        {
+                          "value": "12",
+                          "label": "TK12"
+                        },
+                        {
+                          "value": "13",
+                          "label": "TK13"
+                        },
+                        {
+                          "value": "14",
+                          "label": "TK14"
+                        },
+                        {
+                          "value": "15",
+                          "label": "TK15"
+                        },
+                        {
+                          "value": "16",
+                          "label": "TK16"
+                        },
+                        {
+                          "value": "17",
+                          "label": "TK17"
+                        },
+                        {
+                          "value": "18",
+                          "label": "TK18"
+                        },
+                        {
+                          "value": "19",
+                          "label": "TK19"
+                        },
+                        {
+                          "value": "20",
+                          "label": "TK20"
+                        },
+                        {
+                          "value": "21",
+                          "label": "TK21"
+                        },
+                        {
+                          "value": "22",
+                          "label": "TK22"
+                        },
+                        {
+                          "value": "23",
+                          "label": "TK23"
+                        },
+                        {
+                          "value": "24",
+                          "label": "TK24"
+                        },
+                        {
+                          "value": "25",
+                          "label": "TK25"
+                        },
+                        {
+                          "value": "26",
+                          "label": "TK26"
+                        },
+                        {
+                          "value": "27",
+                          "label": "TK27"
+                        },
+                        {
+                          "value": "28",
+                          "label": "TK28"
+                        },
+                        {
+                          "value": "29",
+                          "label": "TK29"
+                        },
+                        {
+                          "value": "30",
+                          "label": "TK30"
+                        },
+                        {
+                          "value": "31",
+                          "label": "TK31"
+                        },
+                        {
+                          "value": "32",
+                          "label": "TK32"
+                        }
+                      ],
+                      "templateInitial": "0",
+                      "appliesWhen": {
+                        "WATER_DETECT_EN": {
+                          "eq": true
+                        },
+                        "WATER_DETECT2_ENABLE": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "WATER_THD2": {
+                      "label": "Water Threshold 2",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 1000,
+                      "templateInitial": 200,
+                      "appliesWhen": {
+                        "WATER_DETECT_EN": {
+                          "eq": true
+                        },
+                        "WATER_DETECT2_ENABLE": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "CALIBRATION_VALUE2": {
+                      "label": "Calibration Value 2",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 10000,
+                      "templateInitial": 941,
+                      "appliesWhen": {
+                        "WATER_DETECT_EN": {
+                          "eq": true
+                        },
+                        "WATER_DETECT2_ENABLE": {
+                          "eq": true
+                        }
+                      }
+                    }
+                  }
+                },
+                "WaterDetect3": {
+                  "label": "Water Detect 3",
+                  "parameters": {
+                    "WATER_DETECT3_ENABLE": {
+                      "label": "Water Detect 3 Enable",
+                      "type": "boolean",
+                      "templateInitial": false,
+                      "appliesWhen": {
+                        "WATER_DETECT_EN": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "WATER_DETECT_CH3": {
+                      "label": "Water Detect Channel 3",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "0",
+                          "label": "TK0"
+                        },
+                        {
+                          "value": "1",
+                          "label": "TK1"
+                        },
+                        {
+                          "value": "2",
+                          "label": "TK2"
+                        },
+                        {
+                          "value": "3",
+                          "label": "TK3"
+                        },
+                        {
+                          "value": "4",
+                          "label": "TK4"
+                        },
+                        {
+                          "value": "5",
+                          "label": "TK5"
+                        },
+                        {
+                          "value": "6",
+                          "label": "TK6"
+                        },
+                        {
+                          "value": "7",
+                          "label": "TK7"
+                        },
+                        {
+                          "value": "8",
+                          "label": "TK8"
+                        },
+                        {
+                          "value": "9",
+                          "label": "TK9"
+                        },
+                        {
+                          "value": "10",
+                          "label": "TK10"
+                        },
+                        {
+                          "value": "11",
+                          "label": "TK11"
+                        },
+                        {
+                          "value": "12",
+                          "label": "TK12"
+                        },
+                        {
+                          "value": "13",
+                          "label": "TK13"
+                        },
+                        {
+                          "value": "14",
+                          "label": "TK14"
+                        },
+                        {
+                          "value": "15",
+                          "label": "TK15"
+                        },
+                        {
+                          "value": "16",
+                          "label": "TK16"
+                        },
+                        {
+                          "value": "17",
+                          "label": "TK17"
+                        },
+                        {
+                          "value": "18",
+                          "label": "TK18"
+                        },
+                        {
+                          "value": "19",
+                          "label": "TK19"
+                        },
+                        {
+                          "value": "20",
+                          "label": "TK20"
+                        },
+                        {
+                          "value": "21",
+                          "label": "TK21"
+                        },
+                        {
+                          "value": "22",
+                          "label": "TK22"
+                        },
+                        {
+                          "value": "23",
+                          "label": "TK23"
+                        },
+                        {
+                          "value": "24",
+                          "label": "TK24"
+                        },
+                        {
+                          "value": "25",
+                          "label": "TK25"
+                        },
+                        {
+                          "value": "26",
+                          "label": "TK26"
+                        },
+                        {
+                          "value": "27",
+                          "label": "TK27"
+                        },
+                        {
+                          "value": "28",
+                          "label": "TK28"
+                        },
+                        {
+                          "value": "29",
+                          "label": "TK29"
+                        },
+                        {
+                          "value": "30",
+                          "label": "TK30"
+                        },
+                        {
+                          "value": "31",
+                          "label": "TK31"
+                        },
+                        {
+                          "value": "32",
+                          "label": "TK32"
+                        }
+                      ],
+                      "templateInitial": "0",
+                      "appliesWhen": {
+                        "WATER_DETECT_EN": {
+                          "eq": true
+                        },
+                        "WATER_DETECT3_ENABLE": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "WATER_THD3": {
+                      "label": "Water Threshold 3",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 1000,
+                      "templateInitial": 200,
+                      "appliesWhen": {
+                        "WATER_DETECT_EN": {
+                          "eq": true
+                        },
+                        "WATER_DETECT3_ENABLE": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "CALIBRATION_VALUE3": {
+                      "label": "Calibration Value 3",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 10000,
+                      "templateInitial": 941,
+                      "appliesWhen": {
+                        "WATER_DETECT_EN": {
+                          "eq": true
+                        },
+                        "WATER_DETECT3_ENABLE": {
+                          "eq": true
+                        }
+                      }
+                    }
+                  }
+                },
+                "WaterDetect4": {
+                  "label": "Water Detect 4",
+                  "parameters": {
+                    "WATER_DETECT4_ENABLE": {
+                      "label": "Water Detect 4 Enable",
+                      "type": "boolean",
+                      "templateInitial": false,
+                      "appliesWhen": {
+                        "WATER_DETECT_EN": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "WATER_DETECT_CH4": {
+                      "label": "Water Detect Channel 4",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "0",
+                          "label": "TK0"
+                        },
+                        {
+                          "value": "1",
+                          "label": "TK1"
+                        },
+                        {
+                          "value": "2",
+                          "label": "TK2"
+                        },
+                        {
+                          "value": "3",
+                          "label": "TK3"
+                        },
+                        {
+                          "value": "4",
+                          "label": "TK4"
+                        },
+                        {
+                          "value": "5",
+                          "label": "TK5"
+                        },
+                        {
+                          "value": "6",
+                          "label": "TK6"
+                        },
+                        {
+                          "value": "7",
+                          "label": "TK7"
+                        },
+                        {
+                          "value": "8",
+                          "label": "TK8"
+                        },
+                        {
+                          "value": "9",
+                          "label": "TK9"
+                        },
+                        {
+                          "value": "10",
+                          "label": "TK10"
+                        },
+                        {
+                          "value": "11",
+                          "label": "TK11"
+                        },
+                        {
+                          "value": "12",
+                          "label": "TK12"
+                        },
+                        {
+                          "value": "13",
+                          "label": "TK13"
+                        },
+                        {
+                          "value": "14",
+                          "label": "TK14"
+                        },
+                        {
+                          "value": "15",
+                          "label": "TK15"
+                        },
+                        {
+                          "value": "16",
+                          "label": "TK16"
+                        },
+                        {
+                          "value": "17",
+                          "label": "TK17"
+                        },
+                        {
+                          "value": "18",
+                          "label": "TK18"
+                        },
+                        {
+                          "value": "19",
+                          "label": "TK19"
+                        },
+                        {
+                          "value": "20",
+                          "label": "TK20"
+                        },
+                        {
+                          "value": "21",
+                          "label": "TK21"
+                        },
+                        {
+                          "value": "22",
+                          "label": "TK22"
+                        },
+                        {
+                          "value": "23",
+                          "label": "TK23"
+                        },
+                        {
+                          "value": "24",
+                          "label": "TK24"
+                        },
+                        {
+                          "value": "25",
+                          "label": "TK25"
+                        },
+                        {
+                          "value": "26",
+                          "label": "TK26"
+                        },
+                        {
+                          "value": "27",
+                          "label": "TK27"
+                        },
+                        {
+                          "value": "28",
+                          "label": "TK28"
+                        },
+                        {
+                          "value": "29",
+                          "label": "TK29"
+                        },
+                        {
+                          "value": "30",
+                          "label": "TK30"
+                        },
+                        {
+                          "value": "31",
+                          "label": "TK31"
+                        },
+                        {
+                          "value": "32",
+                          "label": "TK32"
+                        }
+                      ],
+                      "templateInitial": "0",
+                      "appliesWhen": {
+                        "WATER_DETECT_EN": {
+                          "eq": true
+                        },
+                        "WATER_DETECT4_ENABLE": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "WATER_THD4": {
+                      "label": "Water Threshold 4",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 1000,
+                      "templateInitial": 200,
+                      "appliesWhen": {
+                        "WATER_DETECT_EN": {
+                          "eq": true
+                        },
+                        "WATER_DETECT4_ENABLE": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "CALIBRATION_VALUE4": {
+                      "label": "Calibration Value 4",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 10000,
+                      "templateInitial": 941,
+                      "appliesWhen": {
+                        "WATER_DETECT_EN": {
+                          "eq": true
+                        },
+                        "WATER_DETECT4_ENABLE": {
+                          "eq": true
+                        }
+                      }
+                    }
+                  }
+                },
+                "WaterDetect5": {
+                  "label": "Water Detect 5",
+                  "parameters": {
+                    "WATER_DETECT5_ENABLE": {
+                      "label": "Water Detect 5 Enable",
+                      "type": "boolean",
+                      "templateInitial": false,
+                      "appliesWhen": {
+                        "WATER_DETECT_EN": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "WATER_DETECT_CH5": {
+                      "label": "Water Detect Channel 5",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "0",
+                          "label": "TK0"
+                        },
+                        {
+                          "value": "1",
+                          "label": "TK1"
+                        },
+                        {
+                          "value": "2",
+                          "label": "TK2"
+                        },
+                        {
+                          "value": "3",
+                          "label": "TK3"
+                        },
+                        {
+                          "value": "4",
+                          "label": "TK4"
+                        },
+                        {
+                          "value": "5",
+                          "label": "TK5"
+                        },
+                        {
+                          "value": "6",
+                          "label": "TK6"
+                        },
+                        {
+                          "value": "7",
+                          "label": "TK7"
+                        },
+                        {
+                          "value": "8",
+                          "label": "TK8"
+                        },
+                        {
+                          "value": "9",
+                          "label": "TK9"
+                        },
+                        {
+                          "value": "10",
+                          "label": "TK10"
+                        },
+                        {
+                          "value": "11",
+                          "label": "TK11"
+                        },
+                        {
+                          "value": "12",
+                          "label": "TK12"
+                        },
+                        {
+                          "value": "13",
+                          "label": "TK13"
+                        },
+                        {
+                          "value": "14",
+                          "label": "TK14"
+                        },
+                        {
+                          "value": "15",
+                          "label": "TK15"
+                        },
+                        {
+                          "value": "16",
+                          "label": "TK16"
+                        },
+                        {
+                          "value": "17",
+                          "label": "TK17"
+                        },
+                        {
+                          "value": "18",
+                          "label": "TK18"
+                        },
+                        {
+                          "value": "19",
+                          "label": "TK19"
+                        },
+                        {
+                          "value": "20",
+                          "label": "TK20"
+                        },
+                        {
+                          "value": "21",
+                          "label": "TK21"
+                        },
+                        {
+                          "value": "22",
+                          "label": "TK22"
+                        },
+                        {
+                          "value": "23",
+                          "label": "TK23"
+                        },
+                        {
+                          "value": "24",
+                          "label": "TK24"
+                        },
+                        {
+                          "value": "25",
+                          "label": "TK25"
+                        },
+                        {
+                          "value": "26",
+                          "label": "TK26"
+                        },
+                        {
+                          "value": "27",
+                          "label": "TK27"
+                        },
+                        {
+                          "value": "28",
+                          "label": "TK28"
+                        },
+                        {
+                          "value": "29",
+                          "label": "TK29"
+                        },
+                        {
+                          "value": "30",
+                          "label": "TK30"
+                        },
+                        {
+                          "value": "31",
+                          "label": "TK31"
+                        },
+                        {
+                          "value": "32",
+                          "label": "TK32"
+                        }
+                      ],
+                      "templateInitial": "0",
+                      "appliesWhen": {
+                        "WATER_DETECT_EN": {
+                          "eq": true
+                        },
+                        "WATER_DETECT5_ENABLE": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "WATER_THD5": {
+                      "label": "Water Threshold 5",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 1000,
+                      "templateInitial": 200,
+                      "appliesWhen": {
+                        "WATER_DETECT_EN": {
+                          "eq": true
+                        },
+                        "WATER_DETECT5_ENABLE": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "CALIBRATION_VALUE5": {
+                      "label": "Calibration Value 5",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 10000,
+                      "templateInitial": 941,
+                      "appliesWhen": {
+                        "WATER_DETECT_EN": {
+                          "eq": true
+                        },
+                        "WATER_DETECT5_ENABLE": {
+                          "eq": true
+                        }
+                      }
+                    }
+                  }
+                },
+                "WaterDetect6": {
+                  "label": "Water Detect 6",
+                  "parameters": {
+                    "WATER_DETECT6_ENABLE": {
+                      "label": "Water Detect 6 Enable",
+                      "type": "boolean",
+                      "templateInitial": false,
+                      "appliesWhen": {
+                        "WATER_DETECT_EN": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "WATER_DETECT_CH6": {
+                      "label": "Water Detect Channel 6",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "0",
+                          "label": "TK0"
+                        },
+                        {
+                          "value": "1",
+                          "label": "TK1"
+                        },
+                        {
+                          "value": "2",
+                          "label": "TK2"
+                        },
+                        {
+                          "value": "3",
+                          "label": "TK3"
+                        },
+                        {
+                          "value": "4",
+                          "label": "TK4"
+                        },
+                        {
+                          "value": "5",
+                          "label": "TK5"
+                        },
+                        {
+                          "value": "6",
+                          "label": "TK6"
+                        },
+                        {
+                          "value": "7",
+                          "label": "TK7"
+                        },
+                        {
+                          "value": "8",
+                          "label": "TK8"
+                        },
+                        {
+                          "value": "9",
+                          "label": "TK9"
+                        },
+                        {
+                          "value": "10",
+                          "label": "TK10"
+                        },
+                        {
+                          "value": "11",
+                          "label": "TK11"
+                        },
+                        {
+                          "value": "12",
+                          "label": "TK12"
+                        },
+                        {
+                          "value": "13",
+                          "label": "TK13"
+                        },
+                        {
+                          "value": "14",
+                          "label": "TK14"
+                        },
+                        {
+                          "value": "15",
+                          "label": "TK15"
+                        },
+                        {
+                          "value": "16",
+                          "label": "TK16"
+                        },
+                        {
+                          "value": "17",
+                          "label": "TK17"
+                        },
+                        {
+                          "value": "18",
+                          "label": "TK18"
+                        },
+                        {
+                          "value": "19",
+                          "label": "TK19"
+                        },
+                        {
+                          "value": "20",
+                          "label": "TK20"
+                        },
+                        {
+                          "value": "21",
+                          "label": "TK21"
+                        },
+                        {
+                          "value": "22",
+                          "label": "TK22"
+                        },
+                        {
+                          "value": "23",
+                          "label": "TK23"
+                        },
+                        {
+                          "value": "24",
+                          "label": "TK24"
+                        },
+                        {
+                          "value": "25",
+                          "label": "TK25"
+                        },
+                        {
+                          "value": "26",
+                          "label": "TK26"
+                        },
+                        {
+                          "value": "27",
+                          "label": "TK27"
+                        },
+                        {
+                          "value": "28",
+                          "label": "TK28"
+                        },
+                        {
+                          "value": "29",
+                          "label": "TK29"
+                        },
+                        {
+                          "value": "30",
+                          "label": "TK30"
+                        },
+                        {
+                          "value": "31",
+                          "label": "TK31"
+                        },
+                        {
+                          "value": "32",
+                          "label": "TK32"
+                        }
+                      ],
+                      "templateInitial": "0",
+                      "appliesWhen": {
+                        "WATER_DETECT_EN": {
+                          "eq": true
+                        },
+                        "WATER_DETECT6_ENABLE": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "WATER_THD6": {
+                      "label": "Water Threshold 6",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 1000,
+                      "templateInitial": 200,
+                      "appliesWhen": {
+                        "WATER_DETECT_EN": {
+                          "eq": true
+                        },
+                        "WATER_DETECT6_ENABLE": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "CALIBRATION_VALUE6": {
+                      "label": "Calibration Value 6",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 10000,
+                      "templateInitial": 941,
+                      "appliesWhen": {
+                        "WATER_DETECT_EN": {
+                          "eq": true
+                        },
+                        "WATER_DETECT6_ENABLE": {
+                          "eq": true
+                        }
+                      }
+                    }
+                  }
+                },
+                "WaterDetect7": {
+                  "label": "Water Detect 7",
+                  "parameters": {
+                    "WATER_DETECT7_ENABLE": {
+                      "label": "Water Detect 7 Enable",
+                      "type": "boolean",
+                      "templateInitial": false,
+                      "appliesWhen": {
+                        "WATER_DETECT_EN": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "WATER_DETECT_CH7": {
+                      "label": "Water Detect Channel 7",
+                      "type": "enum",
+                      "options": [
+                        {
+                          "value": "0",
+                          "label": "TK0"
+                        },
+                        {
+                          "value": "1",
+                          "label": "TK1"
+                        },
+                        {
+                          "value": "2",
+                          "label": "TK2"
+                        },
+                        {
+                          "value": "3",
+                          "label": "TK3"
+                        },
+                        {
+                          "value": "4",
+                          "label": "TK4"
+                        },
+                        {
+                          "value": "5",
+                          "label": "TK5"
+                        },
+                        {
+                          "value": "6",
+                          "label": "TK6"
+                        },
+                        {
+                          "value": "7",
+                          "label": "TK7"
+                        },
+                        {
+                          "value": "8",
+                          "label": "TK8"
+                        },
+                        {
+                          "value": "9",
+                          "label": "TK9"
+                        },
+                        {
+                          "value": "10",
+                          "label": "TK10"
+                        },
+                        {
+                          "value": "11",
+                          "label": "TK11"
+                        },
+                        {
+                          "value": "12",
+                          "label": "TK12"
+                        },
+                        {
+                          "value": "13",
+                          "label": "TK13"
+                        },
+                        {
+                          "value": "14",
+                          "label": "TK14"
+                        },
+                        {
+                          "value": "15",
+                          "label": "TK15"
+                        },
+                        {
+                          "value": "16",
+                          "label": "TK16"
+                        },
+                        {
+                          "value": "17",
+                          "label": "TK17"
+                        },
+                        {
+                          "value": "18",
+                          "label": "TK18"
+                        },
+                        {
+                          "value": "19",
+                          "label": "TK19"
+                        },
+                        {
+                          "value": "20",
+                          "label": "TK20"
+                        },
+                        {
+                          "value": "21",
+                          "label": "TK21"
+                        },
+                        {
+                          "value": "22",
+                          "label": "TK22"
+                        },
+                        {
+                          "value": "23",
+                          "label": "TK23"
+                        },
+                        {
+                          "value": "24",
+                          "label": "TK24"
+                        },
+                        {
+                          "value": "25",
+                          "label": "TK25"
+                        },
+                        {
+                          "value": "26",
+                          "label": "TK26"
+                        },
+                        {
+                          "value": "27",
+                          "label": "TK27"
+                        },
+                        {
+                          "value": "28",
+                          "label": "TK28"
+                        },
+                        {
+                          "value": "29",
+                          "label": "TK29"
+                        },
+                        {
+                          "value": "30",
+                          "label": "TK30"
+                        },
+                        {
+                          "value": "31",
+                          "label": "TK31"
+                        },
+                        {
+                          "value": "32",
+                          "label": "TK32"
+                        }
+                      ],
+                      "templateInitial": "0",
+                      "appliesWhen": {
+                        "WATER_DETECT_EN": {
+                          "eq": true
+                        },
+                        "WATER_DETECT7_ENABLE": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "WATER_THD7": {
+                      "label": "Water Threshold 7",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 1000,
+                      "templateInitial": 200,
+                      "appliesWhen": {
+                        "WATER_DETECT_EN": {
+                          "eq": true
+                        },
+                        "WATER_DETECT7_ENABLE": {
+                          "eq": true
+                        }
+                      }
+                    },
+                    "CALIBRATION_VALUE7": {
+                      "label": "Calibration Value 7",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 10000,
+                      "templateInitial": 941,
+                      "appliesWhen": {
+                        "WATER_DETECT_EN": {
+                          "eq": true
+                        },
+                        "WATER_DETECT7_ENABLE": {
+                          "eq": true
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    }
+  }
+}

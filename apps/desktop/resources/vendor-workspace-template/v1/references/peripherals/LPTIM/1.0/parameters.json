@@ -1,0 +1,97 @@
+{
+  "ipType": "LPTIM",
+  "profiles": {
+    "1.0": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "Activated": {
+              "label": "Activated",
+              "type": "boolean",
+              "templateInitial": false
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "parameters": {
+            "ClockPrescaler": {
+              "label": "Clock Prescaler",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "div1",
+                  "label": "1"
+                },
+                {
+                  "value": "div2",
+                  "label": "2"
+                },
+                {
+                  "value": "div4",
+                  "label": "4"
+                },
+                {
+                  "value": "div8",
+                  "label": "8"
+                },
+                {
+                  "value": "div16",
+                  "label": "16"
+                },
+                {
+                  "value": "div32",
+                  "label": "32"
+                },
+                {
+                  "value": "div64",
+                  "label": "64"
+                },
+                {
+                  "value": "div128",
+                  "label": "128"
+                }
+              ],
+              "templateInitial": "div1"
+            },
+            "UpdateMode": {
+              "label": "Update Mode",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "immediate",
+                  "label": "Update Immediate"
+                },
+                {
+                  "value": "end_of_period",
+                  "label": "Update End Of Period"
+                }
+              ],
+              "templateInitial": "immediate"
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    }
+  }
+}

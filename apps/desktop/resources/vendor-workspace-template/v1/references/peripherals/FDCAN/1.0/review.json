@@ -1,0 +1,44 @@
+{
+  "ipType": "FDCAN",
+  "version": "1.0",
+  "sources": [
+    {
+      "path": "v3/ips/FDCAN/ui/1.0.cjs",
+      "sha256": "7a80c9b5fd84eebffb137f867d35769a65370777a58fe960205e6610fba83b53"
+    }
+  ],
+  "gaps": [
+    {
+      "profile": "1.0",
+      "field": "Parameter.FilterParameters.FilterIndex",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "input",
+        "min": "0"
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.FilterParameters.FilterID1",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "input",
+        "min": "0"
+      }
+    },
+    {
+      "profile": "1.0",
+      "field": "Parameter.FilterParameters.FilterID2",
+      "reason": "unsupported_value_or_widget",
+      "shape": {
+        "type": "input",
+        "min": "0"
+      }
+    }
+  ],
+  "differences": {
+    "added": [],
+    "removed": [],
+    "changed": []
+  }
+}

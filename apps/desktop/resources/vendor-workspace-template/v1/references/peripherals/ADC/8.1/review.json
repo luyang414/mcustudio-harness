@@ -1,0 +1,2593 @@
+{
+  "ipType": "ADC",
+  "version": "8.1",
+  "sources": [
+    {
+      "path": "v3/ips/ADC/ui/8.1/ui.cjs",
+      "sha256": "f9ace7d8b77b8c90899ddc666811e48880d94c452e9b1065c044da87782529d6"
+    }
+  ],
+  "gaps": [
+    {
+      "profile": "8.1",
+      "field": "MODE.IN_DAC1",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "checkbox"
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "MODE.IN_DAC2",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "checkbox"
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "MODE.IN_OPA1",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "checkbox"
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "MODE.IN_OPA2",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "checkbox"
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "MODE.IN_OPA3",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "checkbox"
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "MODE.IN_OPA4",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "checkbox"
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCs_Common_Settings.DualMode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "independent",
+          "dual_regular",
+          "dual_inject",
+          "dual_regular_inject",
+          "dual_alternate"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCSettings.VrefBuffer",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "vcca",
+          "vrefbuf1p024v",
+          "vrefbuf2p048v",
+          "vrefbuf2p5v",
+          "vrefbuf2p9v",
+          "vrefbuf4p096v"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCSettings.DataAlign",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "right",
+          "left"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCSettings.Resolution",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "bit12",
+          "bit10",
+          "bit8",
+          "bit6"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCSettings.GainCompensation",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 16393
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCSettings.ScanConvMode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCSettings.ContinuousConvMode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCSettings.DiscontinuousConvMode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "enable",
+          "disable"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCSettings.DMAContinuousRequests",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCSettings.NbrOfDiscConversion",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 1,
+        "max": 8
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCSettings.EOCSelection",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "single",
+          "sequence"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCSettings.Overrun",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "preserved",
+          "overwritten"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCSettings.LowPowerAutoWait",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "enable",
+          "disable"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCSettings.OversamplingMode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCSettings.Ratio",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "2",
+          "4",
+          "8",
+          "16",
+          "32",
+          "64",
+          "128",
+          "256"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCSettings.RightBitShift",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "none",
+          "1",
+          "2",
+          "3",
+          "4",
+          "5",
+          "6",
+          "7",
+          "8"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCSettings.TriggeredMode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "single",
+          "multi"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCSettings.OversamplingStopReset",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "continued",
+          "resumed"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCSettings.CaliBrationNumber",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "1",
+          "2",
+          "4",
+          "8",
+          "16",
+          "32"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.EnableRegularConversions",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "enable",
+          "disable"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.NbrOfConversion",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "number",
+        "min": 1,
+        "max": 16
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.ExternalTrigConv",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "software",
+          "timer1_cc1",
+          "timer1_cc2",
+          "timer1_cc3",
+          "timer2_cc2",
+          "timer3_trgo",
+          "timer1_multi_trgo",
+          "exti_line11",
+          "timer8_trgo",
+          "timer8_trgo2",
+          "timer1_trgo",
+          "timer1_trgo2",
+          "timer2_trgo",
+          "timer3_multi_trgo",
+          "timer8_multi_trgo",
+          "timer3_cc4",
+          "timer1_cc4",
+          "timer1_cc5",
+          "lptim_out",
+          "timer8_cc4",
+          "epwm1_soca",
+          "epwm1_socb",
+          "epwm2_soca",
+          "epwm2_socb",
+          "epwm3_soca",
+          "epwm3_socb",
+          "epwm4_soca",
+          "epwm4_socb",
+          "epwm5_soca",
+          "epwm5_socb",
+          "epwm6_soca",
+          "epwm6_socb"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.ExternalTrigConvEdge",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "none",
+          "rising",
+          "falling",
+          "rising_falling"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank1.RegularChannel1",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select"
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank1.RegularSamplingTime1",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "cycles25",
+          "cycles65",
+          "cycles125",
+          "cycles245",
+          "cycles475",
+          "cycles925",
+          "cycles2475",
+          "cycles6405"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank1.SingleDiff1",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "single_ended",
+          "differential"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank1.OffsetNumber1",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "none",
+          "offset_1",
+          "offset_2",
+          "offset_3",
+          "offset_4"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank1.Offset1",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 4095
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank1.OffsetSign1",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "negative",
+          "positive"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank1.OffsetSaturation1",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank2.RegularChannel2",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select"
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank2.RegularSamplingTime2",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "cycles25",
+          "cycles65",
+          "cycles125",
+          "cycles245",
+          "cycles475",
+          "cycles925",
+          "cycles2475",
+          "cycles6405"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank2.SingleDiff2",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "single_ended",
+          "differential"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank2.OffsetNumber2",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "none",
+          "offset_1",
+          "offset_2",
+          "offset_3",
+          "offset_4"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank2.Offset2",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 4095
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank2.OffsetSign2",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "negative",
+          "positive"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank2.OffsetSaturation2",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank3.RegularChannel3",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select"
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank3.RegularSamplingTime3",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "cycles25",
+          "cycles65",
+          "cycles125",
+          "cycles245",
+          "cycles475",
+          "cycles925",
+          "cycles2475",
+          "cycles6405"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank3.SingleDiff3",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "single_ended",
+          "differential"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank3.OffsetNumber3",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "none",
+          "offset_1",
+          "offset_2",
+          "offset_3",
+          "offset_4"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank3.Offset3",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 4095
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank3.OffsetSign3",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "negative",
+          "positive"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank3.OffsetSaturation3",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank4.RegularChannel4",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select"
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank4.RegularSamplingTime4",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "cycles25",
+          "cycles65",
+          "cycles125",
+          "cycles245",
+          "cycles475",
+          "cycles925",
+          "cycles2475",
+          "cycles6405"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank4.SingleDiff4",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "single_ended",
+          "differential"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank4.OffsetNumber4",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "none",
+          "offset_1",
+          "offset_2",
+          "offset_3",
+          "offset_4"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank4.Offset4",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 4095
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank4.OffsetSign4",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "negative",
+          "positive"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank4.OffsetSaturation4",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank5.RegularChannel5",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select"
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank5.RegularSamplingTime5",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "cycles25",
+          "cycles65",
+          "cycles125",
+          "cycles245",
+          "cycles475",
+          "cycles925",
+          "cycles2475",
+          "cycles6405"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank5.SingleDiff5",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "single_ended",
+          "differential"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank5.OffsetNumber5",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "none",
+          "offset_1",
+          "offset_2",
+          "offset_3",
+          "offset_4"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank5.Offset5",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 4095
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank5.OffsetSign5",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "negative",
+          "positive"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank5.OffsetSaturation5",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank6.RegularChannel6",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select"
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank6.RegularSamplingTime6",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "cycles25",
+          "cycles65",
+          "cycles125",
+          "cycles245",
+          "cycles475",
+          "cycles925",
+          "cycles2475",
+          "cycles6405"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank6.SingleDiff6",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "single_ended",
+          "differential"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank6.OffsetNumber6",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "none",
+          "offset_1",
+          "offset_2",
+          "offset_3",
+          "offset_4"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank6.Offset6",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 4095
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank6.OffsetSign6",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "negative",
+          "positive"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank6.OffsetSaturation6",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank7.RegularChannel7",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select"
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank7.RegularSamplingTime7",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "cycles25",
+          "cycles65",
+          "cycles125",
+          "cycles245",
+          "cycles475",
+          "cycles925",
+          "cycles2475",
+          "cycles6405"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank7.SingleDiff7",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "single_ended",
+          "differential"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank7.OffsetNumber7",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "none",
+          "offset_1",
+          "offset_2",
+          "offset_3",
+          "offset_4"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank7.Offset7",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 4095
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank7.OffsetSign7",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "negative",
+          "positive"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank7.OffsetSaturation7",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank8.RegularChannel8",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select"
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank8.RegularSamplingTime8",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "cycles25",
+          "cycles65",
+          "cycles125",
+          "cycles245",
+          "cycles475",
+          "cycles925",
+          "cycles2475",
+          "cycles6405"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank8.SingleDiff8",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "single_ended",
+          "differential"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank8.OffsetNumber8",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "none",
+          "offset_1",
+          "offset_2",
+          "offset_3",
+          "offset_4"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank8.Offset8",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 4095
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank8.OffsetSign8",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "negative",
+          "positive"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank8.OffsetSaturation8",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank9.RegularChannel9",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select"
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank9.RegularSamplingTime9",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "cycles25",
+          "cycles65",
+          "cycles125",
+          "cycles245",
+          "cycles475",
+          "cycles925",
+          "cycles2475",
+          "cycles6405"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank9.SingleDiff9",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "single_ended",
+          "differential"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank9.OffsetNumber9",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "none",
+          "offset_1",
+          "offset_2",
+          "offset_3",
+          "offset_4"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank9.Offset9",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 4095
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank9.OffsetSign9",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "negative",
+          "positive"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank9.OffsetSaturation9",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank10.RegularChannel10",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select"
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank10.RegularSamplingTime10",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "cycles25",
+          "cycles65",
+          "cycles125",
+          "cycles245",
+          "cycles475",
+          "cycles925",
+          "cycles2475",
+          "cycles6405"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank10.SingleDiff10",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "single_ended",
+          "differential"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank10.OffsetNumber10",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "none",
+          "offset_1",
+          "offset_2",
+          "offset_3",
+          "offset_4"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank10.Offset10",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 4095
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank10.OffsetSign10",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "negative",
+          "positive"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank10.OffsetSaturation10",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank11.RegularChannel11",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select"
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank11.RegularSamplingTime11",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "cycles25",
+          "cycles65",
+          "cycles125",
+          "cycles245",
+          "cycles475",
+          "cycles925",
+          "cycles2475",
+          "cycles6405"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank11.SingleDiff11",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "single_ended",
+          "differential"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank11.OffsetNumber11",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "none",
+          "offset_1",
+          "offset_2",
+          "offset_3",
+          "offset_4"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank11.Offset11",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 4095
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank11.OffsetSign11",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "negative",
+          "positive"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank11.OffsetSaturation11",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank12.RegularChannel12",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select"
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank12.RegularSamplingTime12",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "cycles25",
+          "cycles65",
+          "cycles125",
+          "cycles245",
+          "cycles475",
+          "cycles925",
+          "cycles2475",
+          "cycles6405"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank12.SingleDiff12",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "single_ended",
+          "differential"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank12.OffsetNumber12",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "none",
+          "offset_1",
+          "offset_2",
+          "offset_3",
+          "offset_4"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank12.Offset12",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 4095
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank12.OffsetSign12",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "negative",
+          "positive"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank12.OffsetSaturation12",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank13.RegularChannel13",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select"
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank13.RegularSamplingTime13",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "cycles25",
+          "cycles65",
+          "cycles125",
+          "cycles245",
+          "cycles475",
+          "cycles925",
+          "cycles2475",
+          "cycles6405"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank13.SingleDiff13",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "single_ended",
+          "differential"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank13.OffsetNumber13",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "none",
+          "offset_1",
+          "offset_2",
+          "offset_3",
+          "offset_4"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank13.Offset13",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 4095
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank13.OffsetSign13",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "negative",
+          "positive"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank13.OffsetSaturation13",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank14.RegularChannel14",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select"
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank14.RegularSamplingTime14",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "cycles25",
+          "cycles65",
+          "cycles125",
+          "cycles245",
+          "cycles475",
+          "cycles925",
+          "cycles2475",
+          "cycles6405"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank14.SingleDiff14",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "single_ended",
+          "differential"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank14.OffsetNumber14",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "none",
+          "offset_1",
+          "offset_2",
+          "offset_3",
+          "offset_4"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank14.Offset14",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 4095
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank14.OffsetSign14",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "negative",
+          "positive"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank14.OffsetSaturation14",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank15.RegularChannel15",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select"
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank15.RegularSamplingTime15",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "cycles25",
+          "cycles65",
+          "cycles125",
+          "cycles245",
+          "cycles475",
+          "cycles925",
+          "cycles2475",
+          "cycles6405"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank15.SingleDiff15",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "single_ended",
+          "differential"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank15.OffsetNumber15",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "none",
+          "offset_1",
+          "offset_2",
+          "offset_3",
+          "offset_4"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank15.Offset15",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 4095
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank15.OffsetSign15",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "negative",
+          "positive"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank15.OffsetSaturation15",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank16.RegularChannel16",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select"
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank16.RegularSamplingTime16",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "cycles25",
+          "cycles65",
+          "cycles125",
+          "cycles245",
+          "cycles475",
+          "cycles925",
+          "cycles2475",
+          "cycles6405"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank16.SingleDiff16",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "single_ended",
+          "differential"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank16.OffsetNumber16",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "none",
+          "offset_1",
+          "offset_2",
+          "offset_3",
+          "offset_4"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank16.Offset16",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 4095
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank16.OffsetSign16",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "negative",
+          "positive"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCRegularConversionMode.RegularRank16.OffsetSaturation16",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCInjectedConversionMode.EnableInjectedConversions",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCInjectedConversionMode.InjectedNbrOfConversion",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "number",
+        "min": 1,
+        "max": 4
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCInjectedConversionMode.ExternalTrigInjecConv",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "software",
+          "timer1_trgo",
+          "timer1_cc4",
+          "timer2_trgo",
+          "timer2_cc1",
+          "timer3_cc4",
+          "timer1_multi_trgo",
+          "exti_line15",
+          "timer8_cc4",
+          "timer1_trgo2",
+          "timer8_trgo",
+          "timer8_trgo2",
+          "timer3_cc3",
+          "timer3_trgo",
+          "timer3_cc1",
+          "timer3_multi_trgo",
+          "timer8_multi_trgo",
+          "timer1_cc1",
+          "timer1_cc2",
+          "lptim_out",
+          "epwm1_soca",
+          "epwm1_socb",
+          "epwm2_soca",
+          "epwm2_socb",
+          "epwm3_soca",
+          "epwm3_socb",
+          "epwm4_soca",
+          "epwm4_socb",
+          "epwm5_soca",
+          "epwm5_socb",
+          "epwm6_soca",
+          "epwm6_socb",
+          "disable"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCInjectedConversionMode.ExternalTrigInjecConvEdge",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "none",
+          "rising",
+          "falling",
+          "rising_falling"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCInjectedConversionMode.InjectedConversionMode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "none",
+          "discontinuous",
+          "auto_injected"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCInjectedConversionMode.InjectedRank1.InjectedChannel1",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select"
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCInjectedConversionMode.InjectedRank1.InjectedSamplingTime1",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "cycles25",
+          "cycles65",
+          "cycles125",
+          "cycles245",
+          "cycles475",
+          "cycles925",
+          "cycles2475",
+          "cycles6405"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCInjectedConversionMode.InjectedRank1.InjectedSingleDiff1",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "single_ended",
+          "differential"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCInjectedConversionMode.InjectedRank1.InjectedOffsetNumber1",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "none",
+          "offset_1",
+          "offset_2",
+          "offset_3",
+          "offset_4"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCInjectedConversionMode.InjectedRank1.InjectedOffset1",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 4095
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCInjectedConversionMode.InjectedRank1.InjectedOffsetSign1",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "negative",
+          "positive"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCInjectedConversionMode.InjectedRank1.InjectedOffsetSaturation1",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCInjectedConversionMode.InjectedRank2.InjectedChannel2",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select"
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCInjectedConversionMode.InjectedRank2.InjectedSamplingTime2",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "cycles25",
+          "cycles65",
+          "cycles125",
+          "cycles245",
+          "cycles475",
+          "cycles925",
+          "cycles2475",
+          "cycles6405"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCInjectedConversionMode.InjectedRank2.InjectedSingleDiff2",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "single_ended",
+          "differential"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCInjectedConversionMode.InjectedRank2.InjectedOffsetNumber2",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "none",
+          "offset_1",
+          "offset_2",
+          "offset_3",
+          "offset_4"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCInjectedConversionMode.InjectedRank2.InjectedOffset2",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 4095
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCInjectedConversionMode.InjectedRank2.InjectedOffsetSign2",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "negative",
+          "positive"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCInjectedConversionMode.InjectedRank2.InjectedOffsetSaturation2",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCInjectedConversionMode.InjectedRank3.InjectedChannel3",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select"
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCInjectedConversionMode.InjectedRank3.InjectedSamplingTime3",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "cycles25",
+          "cycles65",
+          "cycles125",
+          "cycles245",
+          "cycles475",
+          "cycles925",
+          "cycles2475",
+          "cycles6405"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCInjectedConversionMode.InjectedRank3.InjectedSingleDiff3",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "single_ended",
+          "differential"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCInjectedConversionMode.InjectedRank3.InjectedOffsetNumber3",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "none",
+          "offset_1",
+          "offset_2",
+          "offset_3",
+          "offset_4"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCInjectedConversionMode.InjectedRank3.InjectedOffset3",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 4095
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCInjectedConversionMode.InjectedRank3.InjectedOffsetSign3",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "negative",
+          "positive"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCInjectedConversionMode.InjectedRank3.InjectedOffsetSaturation3",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCInjectedConversionMode.InjectedRank4.InjectedChannel4",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select"
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCInjectedConversionMode.InjectedRank4.InjectedSamplingTime4",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "cycles25",
+          "cycles65",
+          "cycles125",
+          "cycles245",
+          "cycles475",
+          "cycles925",
+          "cycles2475",
+          "cycles6405"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCInjectedConversionMode.InjectedRank4.InjectedSingleDiff4",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "single_ended",
+          "differential"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCInjectedConversionMode.InjectedRank4.InjectedOffsetNumber4",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "none",
+          "offset_1",
+          "offset_2",
+          "offset_3",
+          "offset_4"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCInjectedConversionMode.InjectedRank4.InjectedOffset4",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 4095
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCInjectedConversionMode.InjectedRank4.InjectedOffsetSign4",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "negative",
+          "positive"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.ADCInjectedConversionMode.InjectedRank4.InjectedOffsetSaturation4",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.WatchDog.EnableWatchDog",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "checkbox"
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.WatchDog.WatchdogMode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "single_regular_channel",
+          "single_injected_channel",
+          "single_regular_or_injected_channel",
+          "all_regular_channels",
+          "all_injected_channels",
+          "all_channels"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.WatchDog.AnalogWatchDogChannel",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select"
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.WatchDog.HighThreshold",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 4095
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.WatchDog.LowThreshold",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 4095
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.WatchDog.InterruptMode",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.WatchDog.FilteringConfig",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "none",
+          "samples_2",
+          "samples_3",
+          "samples_4",
+          "samples_5",
+          "samples_6",
+          "samples_7",
+          "samples_8"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.WatchDog2.EnableWatchDog2",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "checkbox"
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.WatchDog2.WatchdogMode2",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "single_regular_channel",
+          "single_injected_channel",
+          "single_regular_or_injected_channel",
+          "all_regular_channels",
+          "all_injected_channels",
+          "all_channels"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.WatchDog2.AnalogWatchDogChannel2",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select"
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.WatchDog2.HighThreshold2",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 4095
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.WatchDog2.LowThreshold2",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 4095
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.WatchDog2.InterruptMode2",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.WatchDog3.EnableWatchDog3",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "checkbox"
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.WatchDog3.WatchdogMode3",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "single_regular_channel",
+          "single_injected_channel",
+          "single_regular_or_injected_channel",
+          "all_regular_channels",
+          "all_injected_channels",
+          "all_channels"
+        ]
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.WatchDog3.AnalogWatchDogChannel3",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select"
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.WatchDog3.HighThreshold3",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 4095
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.WatchDog3.LowThreshold3",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "input",
+        "min": 0,
+        "max": 4095
+      }
+    },
+    {
+      "profile": "8.1",
+      "field": "Parameter.WatchDog3.InterruptMode3",
+      "reason": "dynamic_condition",
+      "shape": {
+        "type": "select",
+        "options": [
+          "disable",
+          "enable"
+        ]
+      }
+    }
+  ],
+  "differences": {
+    "added": [
+      "MODE.IN_BUF_OUT",
+      "MODE.IN_OPA4",
+      "MODE.IN_VREFBUF",
+      "Parameter.ADCInjectedConversionMode.ExternalTrigInjecConvEdge",
+      "Parameter.ADCInjectedConversionMode.InjectedRank1.InjectedOffsetNumber1",
+      "Parameter.ADCInjectedConversionMode.InjectedRank1.InjectedOffsetSaturation1",
+      "Parameter.ADCInjectedConversionMode.InjectedRank1.InjectedOffsetSign1",
+      "Parameter.ADCInjectedConversionMode.InjectedRank1.InjectedSingleDiff1",
+      "Parameter.ADCInjectedConversionMode.InjectedRank2.InjectedOffsetNumber2",
+      "Parameter.ADCInjectedConversionMode.InjectedRank2.InjectedOffsetSaturation2",
+      "Parameter.ADCInjectedConversionMode.InjectedRank2.InjectedOffsetSign2",
+      "Parameter.ADCInjectedConversionMode.InjectedRank2.InjectedSingleDiff2",
+      "Parameter.ADCInjectedConversionMode.InjectedRank3.InjectedOffsetNumber3",
+      "Parameter.ADCInjectedConversionMode.InjectedRank3.InjectedOffsetSaturation3",
+      "Parameter.ADCInjectedConversionMode.InjectedRank3.InjectedOffsetSign3",
+      "Parameter.ADCInjectedConversionMode.InjectedRank3.InjectedSingleDiff3",
+      "Parameter.ADCInjectedConversionMode.InjectedRank4.InjectedOffsetNumber4",
+      "Parameter.ADCInjectedConversionMode.InjectedRank4.InjectedOffsetSaturation4",
+      "Parameter.ADCInjectedConversionMode.InjectedRank4.InjectedOffsetSign4",
+      "Parameter.ADCInjectedConversionMode.InjectedRank4.InjectedSingleDiff4",
+      "Parameter.ADCRegularConversionMode.ExternalTrigConvEdge",
+      "Parameter.ADCRegularConversionMode.RegularRank1.Offset1",
+      "Parameter.ADCRegularConversionMode.RegularRank1.OffsetNumber1",
+      "Parameter.ADCRegularConversionMode.RegularRank1.OffsetSaturation1",
+      "Parameter.ADCRegularConversionMode.RegularRank1.OffsetSign1",
+      "Parameter.ADCRegularConversionMode.RegularRank1.SingleDiff1",
+      "Parameter.ADCRegularConversionMode.RegularRank10.Offset10",
+      "Parameter.ADCRegularConversionMode.RegularRank10.OffsetNumber10",
+      "Parameter.ADCRegularConversionMode.RegularRank10.OffsetSaturation10",
+      "Parameter.ADCRegularConversionMode.RegularRank10.OffsetSign10",
+      "Parameter.ADCRegularConversionMode.RegularRank10.SingleDiff10",
+      "Parameter.ADCRegularConversionMode.RegularRank11.Offset11",
+      "Parameter.ADCRegularConversionMode.RegularRank11.OffsetNumber11",
+      "Parameter.ADCRegularConversionMode.RegularRank11.OffsetSaturation11",
+      "Parameter.ADCRegularConversionMode.RegularRank11.OffsetSign11",
+      "Parameter.ADCRegularConversionMode.RegularRank11.SingleDiff11",
+      "Parameter.ADCRegularConversionMode.RegularRank12.Offset12",
+      "Parameter.ADCRegularConversionMode.RegularRank12.OffsetNumber12",
+      "Parameter.ADCRegularConversionMode.RegularRank12.OffsetSaturation12",
+      "Parameter.ADCRegularConversionMode.RegularRank12.OffsetSign12",
+      "Parameter.ADCRegularConversionMode.RegularRank12.SingleDiff12",
+      "Parameter.ADCRegularConversionMode.RegularRank13.Offset13",
+      "Parameter.ADCRegularConversionMode.RegularRank13.OffsetNumber13",
+      "Parameter.ADCRegularConversionMode.RegularRank13.OffsetSaturation13",
+      "Parameter.ADCRegularConversionMode.RegularRank13.OffsetSign13",
+      "Parameter.ADCRegularConversionMode.RegularRank13.SingleDiff13",
+      "Parameter.ADCRegularConversionMode.RegularRank14.Offset14",
+      "Parameter.ADCRegularConversionMode.RegularRank14.OffsetNumber14",
+      "Parameter.ADCRegularConversionMode.RegularRank14.OffsetSaturation14",
+      "Parameter.ADCRegularConversionMode.RegularRank14.OffsetSign14",
+      "Parameter.ADCRegularConversionMode.RegularRank14.SingleDiff14",
+      "Parameter.ADCRegularConversionMode.RegularRank15.Offset15",
+      "Parameter.ADCRegularConversionMode.RegularRank15.OffsetNumber15",
+      "Parameter.ADCRegularConversionMode.RegularRank15.OffsetSaturation15",
+      "Parameter.ADCRegularConversionMode.RegularRank15.OffsetSign15",
+      "Parameter.ADCRegularConversionMode.RegularRank15.SingleDiff15",
+      "Parameter.ADCRegularConversionMode.RegularRank16.Offset16",
+      "Parameter.ADCRegularConversionMode.RegularRank16.OffsetNumber16",
+      "Parameter.ADCRegularConversionMode.RegularRank16.OffsetSaturation16",
+      "Parameter.ADCRegularConversionMode.RegularRank16.OffsetSign16",
+      "Parameter.ADCRegularConversionMode.RegularRank16.SingleDiff16",
+      "Parameter.ADCRegularConversionMode.RegularRank2.Offset2",
+      "Parameter.ADCRegularConversionMode.RegularRank2.OffsetNumber2",
+      "Parameter.ADCRegularConversionMode.RegularRank2.OffsetSaturation2",
+      "Parameter.ADCRegularConversionMode.RegularRank2.OffsetSign2",
+      "Parameter.ADCRegularConversionMode.RegularRank2.SingleDiff2",
+      "Parameter.ADCRegularConversionMode.RegularRank3.Offset3",
+      "Parameter.ADCRegularConversionMode.RegularRank3.OffsetNumber3",
+      "Parameter.ADCRegularConversionMode.RegularRank3.OffsetSaturation3",
+      "Parameter.ADCRegularConversionMode.RegularRank3.OffsetSign3",
+      "Parameter.ADCRegularConversionMode.RegularRank3.SingleDiff3",
+      "Parameter.ADCRegularConversionMode.RegularRank4.Offset4",
+      "Parameter.ADCRegularConversionMode.RegularRank4.OffsetNumber4",
+      "Parameter.ADCRegularConversionMode.RegularRank4.OffsetSaturation4",
+      "Parameter.ADCRegularConversionMode.RegularRank4.OffsetSign4",
+      "Parameter.ADCRegularConversionMode.RegularRank4.SingleDiff4",
+      "Parameter.ADCRegularConversionMode.RegularRank5.Offset5",
+      "Parameter.ADCRegularConversionMode.RegularRank5.OffsetNumber5",
+      "Parameter.ADCRegularConversionMode.RegularRank5.OffsetSaturation5",
+      "Parameter.ADCRegularConversionMode.RegularRank5.OffsetSign5",
+      "Parameter.ADCRegularConversionMode.RegularRank5.SingleDiff5",
+      "Parameter.ADCRegularConversionMode.RegularRank6.Offset6",
+      "Parameter.ADCRegularConversionMode.RegularRank6.OffsetNumber6",
+      "Parameter.ADCRegularConversionMode.RegularRank6.OffsetSaturation6",
+      "Parameter.ADCRegularConversionMode.RegularRank6.OffsetSign6",
+      "Parameter.ADCRegularConversionMode.RegularRank6.SingleDiff6",
+      "Parameter.ADCRegularConversionMode.RegularRank7.Offset7",
+      "Parameter.ADCRegularConversionMode.RegularRank7.OffsetNumber7",
+      "Parameter.ADCRegularConversionMode.RegularRank7.OffsetSaturation7",
+      "Parameter.ADCRegularConversionMode.RegularRank7.OffsetSign7",
+      "Parameter.ADCRegularConversionMode.RegularRank7.SingleDiff7",
+      "Parameter.ADCRegularConversionMode.RegularRank8.Offset8",
+      "Parameter.ADCRegularConversionMode.RegularRank8.OffsetNumber8",
+      "Parameter.ADCRegularConversionMode.RegularRank8.OffsetSaturation8",
+      "Parameter.ADCRegularConversionMode.RegularRank8.OffsetSign8",
+      "Parameter.ADCRegularConversionMode.RegularRank8.SingleDiff8",
+      "Parameter.ADCRegularConversionMode.RegularRank9.Offset9",
+      "Parameter.ADCRegularConversionMode.RegularRank9.OffsetNumber9",
+      "Parameter.ADCRegularConversionMode.RegularRank9.OffsetSaturation9",
+      "Parameter.ADCRegularConversionMode.RegularRank9.OffsetSign9",
+      "Parameter.ADCRegularConversionMode.RegularRank9.SingleDiff9",
+      "Parameter.ADCSettings.CaliBrationNumber",
+      "Parameter.ADCSettings.DMAContinuousRequests",
+      "Parameter.ADCSettings.EOCSelection",
+      "Parameter.ADCSettings.GainCompensation",
+      "Parameter.ADCSettings.LowPowerAutoWait",
+      "Parameter.ADCSettings.Overrun",
+      "Parameter.ADCSettings.OversamplingMode",
+      "Parameter.ADCSettings.OversamplingStopReset",
+      "Parameter.ADCSettings.Ratio",
+      "Parameter.ADCSettings.RightBitShift",
+      "Parameter.ADCSettings.TriggeredMode",
+      "Parameter.ADCs_Common_Settings.DualMode",
+      "Parameter.WatchDog.FilteringConfig",
+      "Parameter.WatchDog2.AnalogWatchDogChannel2",
+      "Parameter.WatchDog2.EnableWatchDog2",
+      "Parameter.WatchDog2.HighThreshold2",
+      "Parameter.WatchDog2.InterruptMode2",
+      "Parameter.WatchDog2.LowThreshold2",
+      "Parameter.WatchDog2.WatchdogMode2",
+      "Parameter.WatchDog3.AnalogWatchDogChannel3",
+      "Parameter.WatchDog3.EnableWatchDog3",
+      "Parameter.WatchDog3.HighThreshold3",
+      "Parameter.WatchDog3.InterruptMode3",
+      "Parameter.WatchDog3.LowThreshold3",
+      "Parameter.WatchDog3.WatchdogMode3"
+    ],
+    "removed": [
+      "MODE.IN_TS"
+    ],
+    "changed": [
+      "Parameter.ADCInjectedConversionMode.ExternalTrigInjecConv",
+      "Parameter.ADCInjectedConversionMode.InjectedRank1.InjectedOffset1",
+      "Parameter.ADCInjectedConversionMode.InjectedRank1.InjectedSamplingTime1",
+      "Parameter.ADCInjectedConversionMode.InjectedRank2.InjectedOffset2",
+      "Parameter.ADCInjectedConversionMode.InjectedRank2.InjectedSamplingTime2",
+      "Parameter.ADCInjectedConversionMode.InjectedRank3.InjectedOffset3",
+      "Parameter.ADCInjectedConversionMode.InjectedRank3.InjectedSamplingTime3",
+      "Parameter.ADCInjectedConversionMode.InjectedRank4.InjectedOffset4",
+      "Parameter.ADCInjectedConversionMode.InjectedRank4.InjectedSamplingTime4",
+      "Parameter.ADCRegularConversionMode.ExternalTrigConv",
+      "Parameter.ADCRegularConversionMode.RegularRank1.RegularSamplingTime1",
+      "Parameter.ADCRegularConversionMode.RegularRank10.RegularSamplingTime10",
+      "Parameter.ADCRegularConversionMode.RegularRank11.RegularSamplingTime11",
+      "Parameter.ADCRegularConversionMode.RegularRank12.RegularSamplingTime12",
+      "Parameter.ADCRegularConversionMode.RegularRank13.RegularSamplingTime13",
+      "Parameter.ADCRegularConversionMode.RegularRank14.RegularSamplingTime14",
+      "Parameter.ADCRegularConversionMode.RegularRank15.RegularSamplingTime15",
+      "Parameter.ADCRegularConversionMode.RegularRank16.RegularSamplingTime16",
+      "Parameter.ADCRegularConversionMode.RegularRank2.RegularSamplingTime2",
+      "Parameter.ADCRegularConversionMode.RegularRank3.RegularSamplingTime3",
+      "Parameter.ADCRegularConversionMode.RegularRank4.RegularSamplingTime4",
+      "Parameter.ADCRegularConversionMode.RegularRank5.RegularSamplingTime5",
+      "Parameter.ADCRegularConversionMode.RegularRank6.RegularSamplingTime6",
+      "Parameter.ADCRegularConversionMode.RegularRank7.RegularSamplingTime7",
+      "Parameter.ADCRegularConversionMode.RegularRank8.RegularSamplingTime8",
+      "Parameter.ADCRegularConversionMode.RegularRank9.RegularSamplingTime9",
+      "Parameter.ADCSettings.VrefBuffer"
+    ]
+  }
+}

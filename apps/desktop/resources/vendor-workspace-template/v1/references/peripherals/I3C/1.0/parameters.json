@@ -1,0 +1,823 @@
+{
+  "ipType": "I3C",
+  "profiles": {
+    "1.0": {
+      "moduleOrder": [
+        "MODE",
+        "Parameter",
+        "GPIO",
+        "NVIC",
+        "DMA"
+      ],
+      "modules": {
+        "MODE": {
+          "label": "Mode",
+          "parameters": {
+            "Mode": {
+              "label": "Mode",
+              "type": "enum",
+              "options": [
+                {
+                  "value": "disable",
+                  "label": "Disable"
+                },
+                {
+                  "value": "Controller",
+                  "label": "Controller",
+                  "signals": [
+                    "M_SCL",
+                    "M_SDA"
+                  ]
+                },
+                {
+                  "value": "Target",
+                  "label": "Target",
+                  "signals": [
+                    "S_SCL",
+                    "S_SDA"
+                  ]
+                }
+              ],
+              "role": "mode",
+              "templateInitial": "disable"
+            }
+          }
+        },
+        "Parameter": {
+          "label": "Parameter",
+          "parameters": {},
+          "groups": {
+            "HardwareSpecificTimingConstraints": {
+              "label": "Hardware Specific Timing Constraints",
+              "parameters": {}
+            },
+            "BusCharacteristics": {
+              "label": "Bus Characteristics",
+              "parameters": {
+                "BusUsage": {
+                  "label": "Bus usage",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "PureUsage",
+                      "label": "I3C pure bus"
+                    },
+                    {
+                      "value": "MixedUsage",
+                      "label": "Mixed I3C and I2C"
+                    }
+                  ],
+                  "templateInitial": "PureUsage",
+                  "appliesWhen": {
+                    "Mode": {
+                      "eq": "Controller"
+                    }
+                  }
+                }
+              },
+              "groups": {
+                "TimingRaw": {
+                  "label": "SCL Timing (raw register counts)",
+                  "parameters": {
+                    "SCLPPLowDuration": {
+                      "label": "SCL PP Low Duration",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 255,
+                      "templateInitial": 255,
+                      "format": "hex",
+                      "appliesWhen": {
+                        "Mode": {
+                          "eq": "Controller"
+                        }
+                      }
+                    },
+                    "SCLPPHighDuration": {
+                      "label": "SCL PP High Duration",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 255,
+                      "templateInitial": 255,
+                      "format": "hex",
+                      "appliesWhen": {
+                        "Mode": {
+                          "eq": "Controller"
+                        }
+                      }
+                    },
+                    "SCLODLowDuration": {
+                      "label": "SCL OD Low Duration",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 255,
+                      "templateInitial": 255,
+                      "format": "hex",
+                      "appliesWhen": {
+                        "Mode": {
+                          "eq": "Controller"
+                        }
+                      }
+                    },
+                    "SCLODHighDuration": {
+                      "label": "SCL OD High Duration",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 255,
+                      "templateInitial": 255,
+                      "format": "hex",
+                      "appliesWhen": {
+                        "Mode": {
+                          "eq": "Controller"
+                        }
+                      }
+                    },
+                    "SCLI2CFSLowDuration": {
+                      "label": "SCL I2C Fast Low Duration",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 255,
+                      "templateInitial": 16,
+                      "format": "hex",
+                      "appliesWhen": {
+                        "Mode": {
+                          "eq": "Controller"
+                        }
+                      }
+                    },
+                    "SCLI2CFSHighDuration": {
+                      "label": "SCL I2C Fast High Duration",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 255,
+                      "templateInitial": 16,
+                      "format": "hex",
+                      "appliesWhen": {
+                        "Mode": {
+                          "eq": "Controller"
+                        }
+                      }
+                    },
+                    "SCLI2CFPSLowDuration": {
+                      "label": "SCL I2C Fast Plus Low Duration",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 255,
+                      "templateInitial": 16,
+                      "format": "hex",
+                      "appliesWhen": {
+                        "Mode": {
+                          "eq": "Controller"
+                        }
+                      }
+                    },
+                    "SCLI2CFPSHighDuration": {
+                      "label": "SCL I2C Fast Plus High Duration",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 255,
+                      "templateInitial": 16,
+                      "format": "hex",
+                      "appliesWhen": {
+                        "Mode": {
+                          "eq": "Controller"
+                        }
+                      }
+                    },
+                    "SCLI3CExternDuration1": {
+                      "label": "SCL I3C Extended Duration 1",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 255,
+                      "templateInitial": 32,
+                      "format": "hex",
+                      "appliesWhen": {
+                        "Mode": {
+                          "eq": "Controller"
+                        }
+                      }
+                    },
+                    "SCLI3CExternDuration2": {
+                      "label": "SCL I3C Extended Duration 2",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 255,
+                      "templateInitial": 32,
+                      "format": "hex",
+                      "appliesWhen": {
+                        "Mode": {
+                          "eq": "Controller"
+                        }
+                      }
+                    },
+                    "SCLI3CExternDuration3": {
+                      "label": "SCL I3C Extended Duration 3",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 255,
+                      "templateInitial": 32,
+                      "format": "hex",
+                      "appliesWhen": {
+                        "Mode": {
+                          "eq": "Controller"
+                        }
+                      }
+                    },
+                    "SCLI3CExternDuration4": {
+                      "label": "SCL I3C Extended Duration 4",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 255,
+                      "templateInitial": 32,
+                      "format": "hex",
+                      "appliesWhen": {
+                        "Mode": {
+                          "eq": "Controller"
+                        }
+                      }
+                    },
+                    "SCLI3CExternTermn": {
+                      "label": "SCL I3C Extended Termination",
+                      "type": "integer",
+                      "min": 0,
+                      "max": 255,
+                      "templateInitial": 0,
+                      "format": "hex",
+                      "appliesWhen": {
+                        "Mode": {
+                          "eq": "Controller"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "BusTimingActivity": {
+              "label": "Bus Timing Activity",
+              "parameters": {
+                "SDAHoldTime": {
+                  "label": "SDA Hold Time",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "0",
+                      "label": "SDA Hold 0.5 multiple of Kernel Clock Period"
+                    },
+                    {
+                      "value": "1",
+                      "label": "SDA Hold 1.5 multiple of Kernel Clock Period"
+                    }
+                  ],
+                  "templateInitial": "1",
+                  "appliesWhen": {
+                    "Mode": {
+                      "eq": "Controller"
+                    }
+                  }
+                },
+                "BusFreeDuration": {
+                  "label": "Bus Free Duration (kernel clocks)",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 255,
+                  "templateInitial": 32,
+                  "format": "hex",
+                  "appliesWhen": {
+                    "Mode": {
+                      "eq": "Controller"
+                    }
+                  }
+                }
+              }
+            },
+            "BasicConfiguration": {
+              "label": "Basic Configuration",
+              "parameters": {
+                "HotJoinAllowed": {
+                  "label": "Target Hot Join Acknowledgement",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "DISABLE",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "ENABLE",
+                      "label": "Enable"
+                    }
+                  ],
+                  "templateInitial": "DISABLE",
+                  "appliesWhen": {
+                    "Mode": {
+                      "eq": "Controller"
+                    }
+                  }
+                }
+              }
+            },
+            "AdvancedConfiguration": {
+              "label": "Advanced Configuration",
+              "parameters": {
+                "DynamicAddr": {
+                  "label": "Own Dynamic Address",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 127,
+                  "templateInitial": 0,
+                  "format": "hex",
+                  "appliesWhen": {
+                    "Mode": {
+                      "eq": "Controller"
+                    }
+                  }
+                },
+                "I2CSlaveState": {
+                  "label": "I2C Slave Present",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "DISABLE",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "ENABLE",
+                      "label": "Enable"
+                    }
+                  ],
+                  "templateInitial": "DISABLE",
+                  "appliesWhen": {
+                    "Mode": {
+                      "eq": "Controller"
+                    }
+                  }
+                },
+                "IBAInclude": {
+                  "label": "Include Broadcast Address",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "DISABLE",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "ENABLE",
+                      "label": "Enable"
+                    }
+                  ],
+                  "templateInitial": "DISABLE",
+                  "appliesWhen": {
+                    "Mode": {
+                      "eq": "Controller"
+                    }
+                  }
+                }
+              }
+            },
+            "FifoConfiguration": {
+              "label": "Fifo Configuration",
+              "parameters": {
+                "IBIStatusThreshold": {
+                  "label": "IBI Status Threshold",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 255,
+                  "templateInitial": 0,
+                  "appliesWhen": {
+                    "Mode": {
+                      "eq": "Controller"
+                    }
+                  }
+                },
+                "IBIDataThreshold": {
+                  "label": "IBI Data Threshold",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 255,
+                  "templateInitial": 1,
+                  "appliesWhen": {
+                    "Mode": {
+                      "eq": "Controller"
+                    }
+                  }
+                },
+                "RespThreshold": {
+                  "label": "Response Threshold",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 255,
+                  "templateInitial": 0,
+                  "appliesWhen": {
+                    "Mode": {
+                      "eq": "Controller"
+                    }
+                  }
+                },
+                "CmdEmptyThreshold": {
+                  "label": "Command Empty Threshold",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 255,
+                  "templateInitial": 0,
+                  "appliesWhen": {
+                    "Mode": {
+                      "eq": "Controller"
+                    }
+                  }
+                },
+                "RxStartThreshold": {
+                  "label": "Rx Start Threshold",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 255,
+                  "templateInitial": 0,
+                  "appliesWhen": {
+                    "Mode": {
+                      "eq": "Controller"
+                    }
+                  }
+                },
+                "TxStartThreshold": {
+                  "label": "Tx Start Threshold",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 255,
+                  "templateInitial": 0,
+                  "appliesWhen": {
+                    "Mode": {
+                      "eq": "Controller"
+                    }
+                  }
+                },
+                "RxBuffThreshold": {
+                  "label": "Rx Buffer Threshold",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 255,
+                  "templateInitial": 0,
+                  "appliesWhen": {
+                    "Mode": {
+                      "eq": "Controller"
+                    }
+                  }
+                },
+                "TxBuffThreshold": {
+                  "label": "Tx Buffer Threshold",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 255,
+                  "templateInitial": 0,
+                  "appliesWhen": {
+                    "Mode": {
+                      "eq": "Controller"
+                    }
+                  }
+                }
+              }
+            },
+            "TargetBusCharacteristic": {
+              "label": "Target Bus Characteristics",
+              "parameters": {
+                "IdleCntMultDuration": {
+                  "label": "Idle Count Multiplier",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 3,
+                  "templateInitial": 0,
+                  "appliesWhen": {
+                    "Mode": {
+                      "eq": "Target"
+                    }
+                  }
+                },
+                "BusIdleDuration": {
+                  "label": "Bus Idle Duration",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 255,
+                  "templateInitial": 32,
+                  "format": "hex",
+                  "appliesWhen": {
+                    "Mode": {
+                      "eq": "Target"
+                    }
+                  }
+                },
+                "BusAvailableDuration": {
+                  "label": "Bus Available Duration",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 255,
+                  "templateInitial": 32,
+                  "format": "hex",
+                  "appliesWhen": {
+                    "Mode": {
+                      "eq": "Target"
+                    }
+                  }
+                },
+                "MaxReadSpeedDuration": {
+                  "label": "Max Read Speed Duration",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 255,
+                  "templateInitial": 0,
+                  "format": "hex",
+                  "appliesWhen": {
+                    "Mode": {
+                      "eq": "Target"
+                    }
+                  }
+                },
+                "ClockDataTurnDuration": {
+                  "label": "Clock Data Turn Duration",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 255,
+                  "templateInitial": 0,
+                  "format": "hex",
+                  "appliesWhen": {
+                    "Mode": {
+                      "eq": "Target"
+                    }
+                  }
+                }
+              }
+            },
+            "TargetBasicConfiguration": {
+              "label": "Target Basic Configuration",
+              "parameters": {
+                "AdaptMode": {
+                  "label": "Adaptive I2C/I3C",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "DISABLE",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "ENABLE",
+                      "label": "Enable"
+                    }
+                  ],
+                  "templateInitial": "DISABLE",
+                  "appliesWhen": {
+                    "Mode": {
+                      "eq": "Target"
+                    }
+                  }
+                },
+                "StaticAddr": {
+                  "label": "Target Static Address",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 127,
+                  "templateInitial": 80,
+                  "format": "hex",
+                  "appliesWhen": {
+                    "Mode": {
+                      "eq": "Target"
+                    }
+                  }
+                },
+                "StaticAddrValid": {
+                  "label": "Static Address Valid",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "DISABLE",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "ENABLE",
+                      "label": "Enable"
+                    }
+                  ],
+                  "templateInitial": "ENABLE",
+                  "appliesWhen": {
+                    "Mode": {
+                      "eq": "Target"
+                    }
+                  }
+                },
+                "Identifier": {
+                  "label": "Target Characteristic ID (DCR)",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 255,
+                  "templateInitial": 170,
+                  "format": "hex",
+                  "appliesWhen": {
+                    "Mode": {
+                      "eq": "Target"
+                    }
+                  }
+                },
+                "MIPIIdentifier": {
+                  "label": "MIPI Identifier (PID bits 12-15)",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 15,
+                  "templateInitial": 0,
+                  "appliesWhen": {
+                    "Mode": {
+                      "eq": "Target"
+                    }
+                  }
+                }
+              }
+            },
+            "TargetInBandInterrupt": {
+              "label": "In-Band-Interrupt Request Configuration",
+              "parameters": {
+                "IBIRequest": {
+                  "label": "In-Band-Interrupt authorized",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "DISABLE",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "ENABLE",
+                      "label": "Enable"
+                    }
+                  ],
+                  "templateInitial": "DISABLE",
+                  "appliesWhen": {
+                    "Mode": {
+                      "eq": "Target"
+                    }
+                  }
+                }
+              }
+            },
+            "TargetControllerRole": {
+              "label": "Controller Role Request Configuration",
+              "parameters": {
+                "SirRequest": {
+                  "label": "Slave Interrupt Request authorized",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "DISABLE",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "ENABLE",
+                      "label": "Enable"
+                    }
+                  ],
+                  "templateInitial": "DISABLE",
+                  "appliesWhen": {
+                    "Mode": {
+                      "eq": "Target"
+                    }
+                  }
+                }
+              }
+            },
+            "TargetMaxData": {
+              "label": "Max Data Size / Speed Configuration",
+              "parameters": {
+                "MaxReadDataSize": {
+                  "label": "Max Read Data Size",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 65535,
+                  "templateInitial": 255,
+                  "appliesWhen": {
+                    "Mode": {
+                      "eq": "Target"
+                    }
+                  }
+                },
+                "MaxWriteDataSize": {
+                  "label": "Max Write Data Size",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 65535,
+                  "templateInitial": 255,
+                  "appliesWhen": {
+                    "Mode": {
+                      "eq": "Target"
+                    }
+                  }
+                },
+                "MaxSpeedLimitation": {
+                  "label": "Max Speed Limitation",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "DISABLE",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "ENABLE",
+                      "label": "Enable"
+                    }
+                  ],
+                  "templateInitial": "DISABLE",
+                  "appliesWhen": {
+                    "Mode": {
+                      "eq": "Target"
+                    }
+                  }
+                },
+                "MaxReadDataSpeed": {
+                  "label": "Max Speed Format (GETMXDS)",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 4,
+                  "templateInitial": 0,
+                  "appliesWhen": {
+                    "Mode": {
+                      "eq": "Target"
+                    }
+                  }
+                },
+                "MaxWriteDataSpeed": {
+                  "label": "Max Write Data Speed",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 4,
+                  "templateInitial": 0,
+                  "appliesWhen": {
+                    "Mode": {
+                      "eq": "Target"
+                    }
+                  }
+                }
+              }
+            },
+            "TargetTurnAround": {
+              "label": "Turn Around Configuration",
+              "parameters": {
+                "MaxReadTurnAround": {
+                  "label": "Max Read Turn-Around",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 255,
+                  "templateInitial": 0,
+                  "appliesWhen": {
+                    "Mode": {
+                      "eq": "Target"
+                    }
+                  }
+                },
+                "DataTurnAroundDuration": {
+                  "label": "Data Turn-Around Duration",
+                  "type": "integer",
+                  "min": 0,
+                  "max": 4,
+                  "templateInitial": 0,
+                  "appliesWhen": {
+                    "Mode": {
+                      "eq": "Target"
+                    }
+                  }
+                }
+              }
+            },
+            "TargetHotJoin": {
+              "label": "Hot Join Configuration",
+              "parameters": {
+                "HotJoinRequest": {
+                  "label": "Hot Join Request authorized",
+                  "type": "enum",
+                  "options": [
+                    {
+                      "value": "DISABLE",
+                      "label": "Disable"
+                    },
+                    {
+                      "value": "ENABLE",
+                      "label": "Enable"
+                    }
+                  ],
+                  "templateInitial": "DISABLE",
+                  "appliesWhen": {
+                    "Mode": {
+                      "eq": "Target"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "GPIO": {
+          "label": "GPIO",
+          "kind": "resource"
+        },
+        "NVIC": {
+          "label": "NVIC",
+          "kind": "resource"
+        },
+        "DMA": {
+          "label": "DMA",
+          "kind": "resource"
+        }
+      }
+    }
+  }
+}
