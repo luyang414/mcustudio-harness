@@ -5,9 +5,8 @@ import { bindDesktopView } from '../adapters/desktop-client/binding'
 import { dshSessionId } from '../adapters/desktop-client/session-id'
 import type { LocalDshBridge } from '../adapters/desktop-client/transport'
 import { Button, Checkbox, Disclosure } from '../ui'
-import { BoardImportChanges } from './BoardImportDialog'
-import { ProjectBoardDialogs } from './ProjectWorkspaceView'
-import { invalidateProjectData, projectDataSnapshot, refreshProjectData, useProjectData } from './project-store'
+import { BoardConnectionsPreview, BoardImportChanges } from './BoardImportDialog'
+import { invalidateProjectData, refreshProjectData } from './project-store'
 import styles from './ProjectWorkspaceView.module.css'
 
 interface ActivePreview {
@@ -17,6 +16,9 @@ interface ActivePreview {
 }
 
 const bindingProposal = (view: CodingBoardImportView) => view.status === 'ready' ? view.bindingProposal : undefined
+
+const reportNote = (scope: string): string => scope === 'project' ? '报告记录了整工程导出，请核对是否为同一次。'
+  : scope === 'document' ? '报告显示为单页导出，请重导整工程。' : '报告无法证明这份网表来自整工程。'
 
 export function SessionBoardImport({ sessionId }: { sessionId: string }) {
   const [active, setActive] = useState<ActivePreview>()
@@ -53,68 +55,26 @@ export function SessionBoardImport({ sessionId }: { sessionId: string }) {
 
   if (active === undefined || api === undefined || dshSessionId(active.context.workspaceId, active.context.sessionId) !== sessionId) return null
   return <SessionBoardPreview key={JSON.stringify([active.context.hostInstanceId, active.preview.id, bindingProposal(active.preview)?.id])}
-    active={active} api={api} sessionId={sessionId} />
+    active={active} api={api} />
 }
 
-function SessionBoardPreview({ api, active, sessionId }: { api: BoardImportApi; active: ActivePreview; sessionId: string }) {
-  const [open, setOpen] = useState<{ opener: HTMLButtonElement; draft: BoardImportDraft }>()
-  const [busy, setBusy] = useState(false)
+function SessionBoardPreview({ api, active }: { api: BoardImportApi; active: ActivePreview }) {
   const [saved, setSaved] = useState(false)
   const [dismissed, setDismissed] = useState(false)
-  const [error, setError] = useState<string>()
-  const mounted = useRef(false)
-  const state = useProjectData()
-  const { preview, context } = active
+  const { preview } = active
   const proposal = bindingProposal(preview)
-  useEffect(() => {
-    mounted.current = true
-    return () => { mounted.current = false }
-  }, [])
 
-  async function openPreview(opener: HTMLButtonElement) {
-    setBusy(true)
-    setError(undefined)
-    try {
-      await refreshProjectData(true)
-      if (!mounted.current) return
-      const project = projectDataSnapshot()
-      if (project.phase !== 'ready' || project.data.overview.detailsRevision === undefined) throw new Error('无法读取当前工程资料。')
-      const { root, detailsRevision } = project.data.overview
-      const draft = await api.sessionDraft({ projectRoot: root, detailsRevision, id: preview.id, context })
-      if (!mounted.current) {
-        void api.discard({ projectRoot: root, id: draft.id }).catch(() => undefined)
-        return
-      }
-      setOpen({ opener, draft })
-    } catch (cause) {
-      if (mounted.current) setError(cause instanceof Error ? cause.message : '无法打开网表预览。')
-    } finally {
-      if (mounted.current) setBusy(false)
-    }
-  }
-
-  if (saved && open === undefined) return null
+  if (saved) return null
   if (proposal !== undefined && !dismissed) {
     return <SessionBoardConfirmation api={api} active={active} proposal={proposal} onDismiss={() => setDismissed(true)}
       onSaved={() => setSaved(true)} />
   }
   return <div className={styles.sessionBoardPreview}>
-    {preview.status === 'error' ? <span role="status">{preview.fileName} · {preview.message}</span> : <>
-      <span className={styles.sessionBoardPreviewInfo} role="status">
+    {preview.status === 'error' ? <span role="status">{preview.fileName} · {preview.message}</span>
+      : <span className={styles.sessionBoardPreviewInfo} role="status">
         <code title={preview.fileName}>{preview.fileName}</code>
         <span>{preview.componentCount} 个器件 · {preview.netCount} 个网络</span>
-      </span>
-      <Button size="sm" variant="ghost" disabled={busy || open !== undefined || !active.canSave}
-        onClick={event => void openPreview(event.currentTarget)}>关联板卡</Button>
-    </>}
-    {error === undefined ? null : <span role="alert">{error}</span>}
-    {open !== undefined && state.phase === 'ready' && state.data.overview.root === open.draft.projectRoot
-      ? <ProjectBoardDialogs api={api} opener={open.opener} sessionId={sessionId} overview={state.data.overview}
-        knowledge={state.data.knowledge} initialDraft={open.draft} onDismiss={() => setOpen(undefined)} onSaved={() => {
-          setSaved(true)
-          invalidateProjectData()
-          void refreshProjectData(true)
-        }} /> : null}
+      </span>}
   </div>
 }
 
@@ -235,12 +195,29 @@ function SessionBoardConfirmation({ active, api, proposal, onDismiss, onSaved }:
     {review === undefined && busy ? <span role="status">正在核对板卡资料…</span> : null}
     {review?.scope === 'document' ? <p role="alert">报告显示这是单页导出，请在 Altium 重新导出整工程网表。</p> : null}
     {problem === '' ? null : <p role="alert">{problem}</p>}
-    {component?.footprint || selected ? <Disclosure summary="网表与构建详情">
+    {component?.footprint || selected || draft !== undefined ? <Disclosure summary="网表与构建详情">
       <dl className={styles.sessionBoardDetails}>
+        {draft === undefined ? null : <>
+          <dt>网表文件</dt><dd><code>{draft.fileName}</code></dd>
+          <dt>器件 / 网络</dt><dd>{draft.components.length} 个器件 · {draft.netCount} 个网络</dd>
+          {draft.report === null ? null : <>
+            <dt>导出报告</dt><dd><code>{draft.report.fileName}</code><span>{reportNote(draft.report.scope)}</span></dd>
+          </>}
+        </>}
         {component?.footprint ? <><dt>网表封装</dt><dd><code>{component.footprint}</code></dd></> : null}
         {selected ? <><dt>构建文件</dt><dd><code>{selected.path}</code></dd></> : null}
         {selected?.part ? <><dt>工具链器件</dt><dd><code>{selected.part}</code></dd></> : null}
       </dl>
+      {draft === undefined ? null : <details open className={styles.boardDetails}>
+        <summary>网表器件 · {draft.components.length}</summary>
+        <table className={styles.boardPins}>
+          <thead><tr><th>位号</th><th>类型</th><th>封装</th></tr></thead>
+          <tbody>{draft.components.map(item => <tr key={item.ref}>
+            <th scope="row">{item.ref}</th><td>{item.partType}</td><td>{item.footprint}</td>
+          </tr>)}</tbody>
+        </table>
+      </details>}
+      {review?.connections === null || review?.connections === undefined ? null : <BoardConnectionsPreview connections={review.connections} />}
     </Disclosure> : null}
     {review ? <BoardImportChanges review={review} expanded={false} /> : null}
     {error === undefined ? null : <p role="alert">{error}</p>}

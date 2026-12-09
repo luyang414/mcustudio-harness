@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import type { BoardImportApi, BoardImportDraft, BoardImportReview } from '../../../src/board-import/preview-contract'
+import type { BoardMcuConnections } from '../../../src/board-import/mcu-connections'
 import type { ProjectBuildTarget } from '../../../src/project-details'
 import type { ProjectInfo } from '../api'
 import { Button } from '../ui'
@@ -45,6 +46,26 @@ export function BoardImportChanges({ review, expanded = true }: { review: BoardI
       </table>}
     </details>}
   </>
+}
+
+export function BoardConnectionsPreview({ connections }: { connections: BoardMcuConnections }) {
+  if (connections.status !== 'ready') return null
+  return <details open className={styles.boardDetails}>
+    <summary>{connections.component.ref} 接线预览</summary>
+    {connections.knowledge.status === 'unavailable' ? <p className={styles.note}>当前没有可核对的知识包引脚映射。</p> : null}
+    <table className={styles.boardPins}>
+      <thead><tr><th>物理脚</th><th>网络与对端</th><th>芯片引脚与复用</th></tr></thead>
+      <tbody>{connections.pins.map(row => <tr key={row.physicalPin}>
+        <th scope="row">{row.physicalPin}</th>
+        <td>{row.connection === null ? '连接未知' : <>
+          {row.connection.netName}
+          {row.connection.peers.map(peer => <span key={peer.line}>{peer.ref}.{peer.pin}</span>)}
+        </>}</td>
+        <td>{row.mapping === null ? '未知' : <>{row.mapping.pad}{row.mapping.functions.map((fn, index) =>
+          <span key={index}>{fn.signal}</span>)}</>}</td>
+      </tr>)}</tbody>
+    </table>
+  </details>
 }
 
 export function BoardImportDialog({ api, opener, overview, initialDraft = null, onKnowledge, onSaved, onDismiss }: {
@@ -237,22 +258,7 @@ export function BoardImportDialog({ api, opener, overview, initialDraft = null, 
             {review?.targetProblem || review?.componentProblem
               ? <p className={styles.error} role="alert">{[review.targetProblem, review.componentProblem].filter(Boolean).join(' ')}</p> : null}
             {review === undefined ? null : <BoardImportChanges review={review} />}
-            {connections?.status !== 'ready' ? null : <details open className={styles.boardDetails}>
-              <summary>{connections.component.ref} 接线预览</summary>
-              {connections.knowledge.status === 'unavailable' ? <p className={styles.note}>当前没有可核对的知识包引脚映射。</p> : null}
-              <table className={styles.boardPins}>
-                <thead><tr><th>物理脚</th><th>网络与对端</th><th>芯片引脚与复用</th></tr></thead>
-                <tbody>{connections.pins.map(row => <tr key={row.physicalPin}>
-                  <th scope="row">{row.physicalPin}</th>
-                  <td>{row.connection === null ? '连接未知' : <>
-                    {row.connection.netName}
-                    {row.connection.peers.map(peer => <span key={peer.line}>{peer.ref}.{peer.pin}</span>)}
-                  </>}</td>
-                  <td>{row.mapping === null ? '未知' : <>{row.mapping.pad}{row.mapping.functions.map((fn, index) =>
-                    <span key={index}>{fn.signal}</span>)}</>}</td>
-                </tr>)}</tbody>
-              </table>
-            </details>}
+            {connections === null || connections === undefined ? null : <BoardConnectionsPreview connections={connections} />}
           </>}
       </fieldset>
       {error === '' ? null : <p className={styles.error} role="alert">{error}</p>}
