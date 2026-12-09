@@ -47,6 +47,21 @@ it('reads legacy session times and blankness through Pi without modifying logs o
   expect(readFileSync(index)).toEqual(indexBytes)
 })
 
+it('keeps indexed sessions visible when Pi cannot summarize the log directory', async () => {
+  const root = fixture.temp()
+  const state = join(root, '.mcu-desktop')
+  mkdirSync(join(state, 'config'), { recursive: true })
+  mkdirSync(join(state, 'agent'), { recursive: true })
+  writeFileSync(join(state, 'config', 'sessions.json'), JSON.stringify([
+    { id: 'saved', name: 'Saved history', createdAt: 100, updatedAt: 200, agentPreset: 'mcu' },
+  ]))
+  // A file where Pi expects its session directory exercises the fallback path.
+  writeFileSync(join(state, 'agent', 'sessions'), 'not a directory')
+  await expect(readCodingSessionCatalog(state)).resolves.toMatchObject([
+    { id: 'saved', name: 'Saved history', createdAt: 100, updatedAt: 200, blank: true },
+  ])
+})
+
 it('writes coding state under MCU_STATE_ROOT instead of the workspace', async () => {
   const root = fixture.temp()
   const stateRoot = join(root, 'stable-state')

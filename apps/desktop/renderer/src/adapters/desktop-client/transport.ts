@@ -792,6 +792,7 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
     const emitted = new Set<string>()
     const emittedQuestions = new Set<string>()
     const known = new Map(sessionRowsFor(start.coding).map(row => [row.sessionId, { running: row.running, updatedAt: row.updatedAt }]))
+    let knownWorkspace = start.coding.workspaceId
     let modelReady = start.coding.model?.configured === true
     let goalActivation = ''
     let observedPreferences = preferencesRevision
@@ -818,6 +819,12 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
           yield { type: 'emit', event: 'commands/change', args: [] }
         }
         if (live === undefined) continue
+        if (live.coding.workspaceId !== knownWorkspace) {
+          // Cached rows from other workspaces remain in DSH; only the active
+          // workspace's disappearance can mean a session was actually removed.
+          knownWorkspace = live.coding.workspaceId
+          known.clear()
+        }
         const goal = live.coding.goal
         const activation = { sessionId: live.sessionId, ...(goal == null ? {} : { goal: { id: goal.id, revision: goal.revision, activation: goal.activation } }) }
         const activationKey = JSON.stringify(activation)

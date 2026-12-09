@@ -203,7 +203,11 @@ export async function readCodingSessionCatalog(stateRoot: string, fallbackId?: s
   if (startupEntry !== undefined && !entries.some(row => row.id === startupEntry.id)) entries.push(startupEntry)
   if (entries.length === 0) return []
   const agentDir = join(stateRoot, 'agent')
-  const info = new Map((await listHostSessionSummaries(join(agentDir, 'sessions'))).map(row => [resolve(row.file), row]))
+  // A damaged/locked log directory must not erase otherwise valid index rows.
+  const info = new Map<string, Awaited<ReturnType<typeof listHostSessionSummaries>>[number]>()
+  try {
+    for (const row of await listHostSessionSummaries(join(agentDir, 'sessions'))) info.set(resolve(row.file), row)
+  } catch { /* Keep the index timestamps/blank flags when Pi cannot summarize the logs. */ }
   const stats = statSync(existsSync(indexFile(stateRoot)) ? indexFile(stateRoot)
     : existsSync(stateRoot) ? stateRoot : dirname(stateRoot))
   const fallback = timestamp(stats.birthtimeMs > 0 ? Math.trunc(stats.birthtimeMs) : Math.trunc(stats.mtimeMs))!

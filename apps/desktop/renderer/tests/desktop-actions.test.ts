@@ -1308,6 +1308,30 @@ describe('DSH transport actions', () => {
     } finally { carrier.dispose() }
   })
 
+  it('does not retire cached sessions when switching to another workspace', async () => {
+    let push: ((next: DesktopView) => void) | undefined
+    const first = { ...coding, sessions: [{ id: 'same-session', name: 'A current' }] }
+    const second = { ...coding, workspaceId: 'ws-b', workspaceRoot: 'C:/b', sessions: [{ id: 'b-session', name: 'B current' }] }
+    const carrier = createDshTransport({
+      getView: async () => view(first),
+      onView: listener => { push = listener; return () => {} },
+      codingAction: async () => ({ sessionId: first.sessionId }),
+    })
+    const stop = new AbortController()
+    try {
+      const events = carrier.rpc.open('/api', '$events', {}, stop.signal)
+      expect((await events.next()).value).toMatchObject({ type: 'ready' })
+      push?.(view(second, 2))
+      const names: string[] = []
+      for (let attempt = 0; attempt < 20 && names.length === 0; attempt += 1) {
+        const frame = (await events.next()).value as { event?: string; args?: unknown[] }
+        if (frame.event === 'api-session/removed' && frame.args?.[0] === 'ws-a:same-session') names.push('removed-a')
+        if (frame.event === 'api-session/added' && (frame.args?.[0] as { sessionId?: string } | undefined)?.sessionId === 'ws-b:b-session') names.push('added-b')
+      }
+      expect(names).toEqual(['added-b'])
+    } finally { stop.abort(); carrier.dispose() }
+  })
+
   it('retires session rows that disappear from the active workspace', async () => {
     let push: ((next: DesktopView) => void) | undefined
     const sessions = [{ id: 'same-session', name: 'Current' }, { id: 'removed-session', name: 'Removed' }]

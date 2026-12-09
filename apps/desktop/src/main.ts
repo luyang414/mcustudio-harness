@@ -1839,7 +1839,16 @@ if (!gotLock) {
           const createdAt = Math.trunc(stats.birthtimeMs > 0 ? stats.birthtimeMs : stats.mtimeMs)
           const updatedAt = Math.max(createdAt, ...sessions.map(row => row.updatedAt ?? createdAt))
           return { ...entry, sessions, createdAt, updatedAt, ...(detached ? { detached: true } : {}) }
-        } catch { return detached ? undefined : { ...entry, sessions: [] } }
+        } catch {
+          if (detached) return undefined
+          try {
+            const sessions = readCodingSessionEntries(readableStateRoot(entry.workspaceId))
+              .map(({ agentPresetRaw: _raw, ...row }) => row)
+            return { ...entry, sessions }
+          } catch {
+            return { ...entry, sessions: [] }
+          }
+        }
       }))
       if (!isLocalDshFrame(event, registeredFrame(event))) throw new Error('Inactive DSH frame')
       return rows.flatMap(row => row === undefined ? [] : [row])
