@@ -46,7 +46,10 @@ export function SessionDeleteMenuItem({ sessionId, displayTitle, t, useMenuOpenS
     setMenuOpen(false)
     publish({ sessionId, displayTitle })
   }}>
-    {t('delete.session')}
+    <span className={menuStyles.itemIcon}>
+      <svg width="14" height="14" aria-hidden="true"><use href="#dsw-icon-trash-outline-regular" /></svg>
+    </span>
+    <span className={menuStyles.itemLabel}>{t('delete.session')}</span>
   </button>
 }
 

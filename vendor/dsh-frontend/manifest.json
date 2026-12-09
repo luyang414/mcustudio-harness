@@ -6901,8 +6901,8 @@
       "path": "packages/client/ui-workspace/src/client/index.ts",
       "sourcePath": "packages/client/ui-workspace/src/client/index.ts",
       "sha256": "1e976df1a09626cad6fa5b8407434d535e029eb682ae894698f85b4444ab863a",
-      "localSha256": "f196b6b677474df305fab9f6a239cde167a361711a7aafcd28ab661f21821abb",
-      "change": "Register sidebar rename and read-only history. Consume desktop session selections in their owning window."
+      "localSha256": "cb8c9c08d95a21f838f60527bf63ef4ed1590175c62622a0c26ff93282e419fc",
+      "change": "Register sidebar rename and read-only history with a clock icon. Consume desktop session selections in their owning window."
     },
     {
       "path": "packages/client/ui-workspace/src/client/locales.ts",
@@ -6973,8 +6973,8 @@
       "path": "packages/client/ui-workspace/src/client/session-actions/context-menus.tsx",
       "sourcePath": "packages/client/ui-workspace/src/client/session-actions/context-menus.tsx",
       "sha256": "89aa141e86321098f5b63c39a0c9fa5fc06058e0489a0334b5b06be6125884df",
-      "localSha256": "7491a4d4e41a1514e2df2f9db523398bc7936e2a1f5e8e7fe4981aa945f3994b",
-      "change": "Expose read-only history from the desktop session context menu."
+      "localSha256": "95c2a22bc2a738e2ee27b1f066c7f8800c82a120a1d4fb83f4d9e4ce74af100c",
+      "change": "Expose read-only history with a clock icon from the desktop session context menu."
     },
     {
       "path": "packages/client/ui-workspace/src/client/session-actions/derived.ts",

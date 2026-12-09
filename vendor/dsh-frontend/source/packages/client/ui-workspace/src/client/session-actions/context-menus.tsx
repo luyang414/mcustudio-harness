@@ -53,7 +53,7 @@ export function registerSessionMenus(ctx: Context, actions: Actions): void {
   const previewHistory = actions.previewHistory
   if (previewHistory !== undefined) {
     register('history', 250, [], target => archived(target) ? [] : [{
-      id: 'history', label: t('menu.previewHistory'),
+      id: 'history', label: t('menu.previewHistory'), icon: { key: 'workspace.history' },
       run: () => { previewHistory(target.sessionId, target.displayTitle) },
     }])
   }
