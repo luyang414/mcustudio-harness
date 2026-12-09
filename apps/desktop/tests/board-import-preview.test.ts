@@ -154,6 +154,22 @@ describe('board import preview', () => {
     expect(ipc.pick).not.toHaveBeenCalled()
   })
 
+  it('notifies the session only after its proposal draft is saved', async () => {
+    const { root, store, source, input, mcu } = await fixture()
+    const proposal = { ...input, id: 'proposal', target: { ...input.target, part: mcu.part } }
+    const saved = vi.fn()
+    const ipc = ipcFixture(root, store, async () => ({ source, proposal, isCurrent: () => true, saved }))
+    const draft = await ipc.invoke('session', { ...input, id: 'preview', context: {}, proposalId: proposal.id }) as BoardImportDraft
+    const fields = { ...proposal, id: draft.id, scopeConfirmed: true }
+    const review = await ipc.invoke('review', { ...fields, confirm: false }) as { previewToken: string }
+    await expect(ipc.invoke('review', { ...fields, confirm: true, previewToken: undefined })).rejects.toThrow(/预览已变更/u)
+    expect(saved).not.toHaveBeenCalled()
+    const result = await ipc.invoke('review', { ...fields, confirm: true, previewToken: review.previewToken })
+    expect(result).toMatchObject({ saved: { name: 'START', revision: 'V2', componentRef: 'U18' } })
+    expect(saved).toHaveBeenCalledExactlyOnceWith({ name: 'START', revision: 'V2', componentRef: 'U18' })
+    expect(readProjectBoard(root)).toMatchObject({ status: 'ready', binding: { name: 'START', revision: 'V2' } })
+  })
+
   it('requires scope evidence and pre-fills only confirmed engineering hardware', async () => {
     const { source, store, input, mcu } = await fixture()
     const preview = reviewBoardImport(source, undefined, input, store)

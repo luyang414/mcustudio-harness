@@ -197,6 +197,49 @@ it('loads the saved board in the next turn and a fresh session, scoped to the se
   expect(JSON.stringify(requests[8])).toContain('snapshot-missing-or-invalid')
 })
 
+it('adopts a binding saved through the session card inside the running turn', async () => {
+  const root = fixture.temp()
+  const data = fixture.temp()
+  const net = join(bind(data), 'source.net')
+  writeFileSync(join(root, target.path), build)
+  writeFileSync(join(root, 'mcustudio.json'), JSON.stringify({ schemaVersion: 1, hardware: { part, packageName: 'LQFP64' } }))
+  let release!: () => void
+  const pending = new Promise<void>(resolve => { release = resolve })
+  const requests: unknown[] = []
+  const boardCall = {
+    id: 'after-session-save', name: 'mcu_board',
+    arguments: { path: target.path, toolchain: target.toolchain, selector: target.selector, physicalPin: '16' },
+  }
+  const service = await fixture.open(root, [
+    { text: 'parsed' },
+    { toolCalls: [{ id: 'prepare', name: 'mcu_prepare_board_binding',
+      arguments: { componentRef: 'U18', target, boardName: 'START', boardRevision: 'V2' } }] },
+    { waitBeforeFinish: pending, toolCalls: [boardCall] },
+    { text: 'ok' },
+  ], { requests })
+  await service.start()
+  expect(await service.submitRequest({ requestId: 'net', text: net, boardImportPath: net })).toMatchObject({ accepted: true })
+  await vi.waitFor(() => expect(service.snapshot().runState).toBe('idle'))
+  const running = service.prompt('关联板卡')
+  await vi.waitFor(() => expect(requests.length).toBe(3))
+  const preview = service.snapshot().coding!.boardImport
+  const proposalId = preview?.status === 'ready' ? preview.bindingProposal?.id : undefined
+  expect(proposalId).toBeDefined()
+  bind(root)
+  expect(service.boardBindingSaved(proposalId!, { name: 'START', revision: 'V2', componentRef: 'U18' })).toBe(true)
+  release()
+  await running
+  const saved = service.snapshot().coding?.boardImport
+  expect(saved).toMatchObject({ id: preview?.id, savedBinding: { name: 'START', revision: 'V2', componentRef: 'U18' } })
+  expect(saved).not.toHaveProperty('bindingProposal')
+  expect(service.boardImportChunk(preview!.id, 0)).toBeDefined()
+  // The running turn refreshed its board snapshot and no longer reports the pre-save unbound state.
+  expect(JSON.stringify(requests[3])).toContain(snapshotId)
+  expect(JSON.stringify(requests[3])).toContain('UART_TX')
+  expect(JSON.stringify(requests[3])).not.toContain('unbound')
+  expect(service.boardBindingSaved(proposalId!, { name: 'START', revision: 'V2', componentRef: 'U18' })).toBe(false)
+})
+
 it('keeps the current turn on its captured snapshot when a replacement is published mid-request', async () => {
   const root = fixture.temp()
   writeFileSync(join(root, target.path), build)

@@ -2036,7 +2036,10 @@ if (!gotLock) {
           if (!isCurrent()) throw new Error('会话或网表预览已切换。')
           return owner.call('codingBoardImportChunk', { ...request.value, index })
         })
-        return { source, isCurrent, canSave, ...(proposal === undefined ? {} : { proposal }) }
+        const saved = proposal === undefined ? undefined : async (binding: { name: string; revision: string; componentRef: string }) => {
+          await owner.call('codingBoardBindingSaved', { context: request.value.context, proposalId: proposal.id, ...binding })
+        }
+        return { source, isCurrent, canSave, ...(proposal === undefined || saved === undefined ? {} : { proposal, saved }) }
       },
       pick: async (event, options) => {
         const owner = window

@@ -13,8 +13,16 @@ export interface CodingBoardBindingProposal {
   readonly boardRevision: string
 }
 
+/** 会话确认卡保存后的回执；卡片据此收起，绑定本身以工程配置为准。 */
+export interface CodingBoardBindingReceipt {
+  readonly name: string
+  readonly revision: string
+  readonly componentRef: string
+}
+
 export type CodingBoardImportView = { readonly id: string; readonly fileName: string } & (
-  | { readonly status: 'ready'; readonly componentCount: number; readonly netCount: number; readonly bindingProposal?: CodingBoardBindingProposal }
+  | { readonly status: 'ready'; readonly componentCount: number; readonly netCount: number; readonly bindingProposal?: CodingBoardBindingProposal
+    readonly savedBinding?: CodingBoardBindingReceipt }
   | { readonly status: 'error'; readonly message: string }
 )
 
@@ -63,7 +71,26 @@ export function codingBoardImportViewAt(value: unknown, path: string): CodingBoa
       netCount: intAt(row['netCount'], child(path, 'netCount'), { min: 0 }),
       ...(row['bindingProposal'] === undefined ? {} : {
         bindingProposal: codingBoardBindingProposalAt(row['bindingProposal'], child(path, 'bindingProposal')),
+      }),
+      ...(row['savedBinding'] === undefined ? {} : {
+        savedBinding: codingBoardBindingReceiptAt(row['savedBinding'], child(path, 'savedBinding')),
       }) }
+}
+
+function labelAt(input: unknown, path: string, max = 256): string {
+  const result = stringAt(input, path, { max })
+  // oxlint-disable-next-line no-control-regex -- binding fields are single-line values.
+  if (result.trim() === '' || /[\u0000-\u001f\u007f]/u.test(result)) fail(path, 'expected a single-line value')
+  return result
+}
+
+export function codingBoardBindingReceiptAt(value: unknown, path: string): CodingBoardBindingReceipt {
+  const row = recordAt(value, path)
+  return {
+    name: labelAt(row['name'], child(path, 'name')),
+    revision: labelAt(row['revision'], child(path, 'revision')),
+    componentRef: labelAt(row['componentRef'], child(path, 'componentRef')),
+  }
 }
 
 export function codingBoardBindingProposalAt(value: unknown, path: string): CodingBoardBindingProposal {
@@ -76,22 +103,16 @@ export function codingBoardBindingProposalAt(value: unknown, path: string): Codi
   }
   const detailsRevision = stringAt(row['detailsRevision'], child(path, 'detailsRevision'), { min: 71, max: 71 })
   if (!/^sha256:[a-f0-9]{64}$/u.test(detailsRevision)) fail(child(path, 'detailsRevision'), 'invalid project revision')
-  const label = (input: unknown, field: string, max = 256): string => {
-    const result = stringAt(input, field, { max })
-    // oxlint-disable-next-line no-control-regex -- proposal fields are single-line values.
-    if (result.trim() === '' || /[\u0000-\u001f\u007f]/u.test(result)) fail(field, 'expected a single-line value')
-    return result
-  }
   return {
     id, detailsRevision,
-    componentRef: label(row['componentRef'], child(path, 'componentRef')),
-    boardName: label(row['boardName'], child(path, 'boardName')),
-    boardRevision: label(row['boardRevision'], child(path, 'boardRevision')),
+    componentRef: labelAt(row['componentRef'], child(path, 'componentRef')),
+    boardName: labelAt(row['boardName'], child(path, 'boardName')),
+    boardRevision: labelAt(row['boardRevision'], child(path, 'boardRevision')),
     target: {
-      path: label(target['path'], child(targetPath, 'path'), 1024),
-      toolchain: label(target['toolchain'], child(targetPath, 'toolchain')),
-      selector: target['selector'] === null ? null : label(target['selector'], child(targetPath, 'selector')),
-      ...(target['part'] === undefined ? {} : { part: label(target['part'], child(targetPath, 'part')) }),
+      path: labelAt(target['path'], child(targetPath, 'path'), 1024),
+      toolchain: labelAt(target['toolchain'], child(targetPath, 'toolchain')),
+      selector: target['selector'] === null ? null : labelAt(target['selector'], child(targetPath, 'selector')),
+      ...(target['part'] === undefined ? {} : { part: labelAt(target['part'], child(targetPath, 'part')) }),
     },
   }
 }

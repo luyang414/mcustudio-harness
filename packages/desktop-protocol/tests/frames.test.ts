@@ -208,9 +208,24 @@ describe('parseHostParams', () => {
       'params.decision',
     )
   })
+
+  it('parses a saved session board receipt for the active Coding context', () => {
+    const context = { hostInstanceId: 'host-1', workspaceId: 'workspace-1', sessionId: 'session-1' }
+    const saved = { context, proposalId: '4aa725b6-f3a4-417f-a72c-c6fa5e127706',
+      name: 'START', revision: 'V2', componentRef: 'U18' }
+    expect(expectOk(parseHostParams('codingBoardBindingSaved', saved))).toEqual(saved)
+    expect(expectErr(parseHostParams('codingBoardBindingSaved', { ...saved, name: ' ' })).path).toBe('params.name')
+    expect(expectErr(parseHostParams('codingBoardBindingSaved', { ...saved, context: { ...context, sessionId: '' } })).path)
+      .toBe('params.context.sessionId')
+  })
 })
 
 describe('parseHostResult', () => {
+  it('parses the session board save acknowledgement', () => {
+    expect(expectOk(parseHostResult('codingBoardBindingSaved', { retired: true }))).toEqual({ retired: true })
+    expect(expectErr(parseHostResult('codingBoardBindingSaved', { retired: 'yes' })).path).toBe('result.retired')
+  })
+
   it('保留队列操作失败码供 renderer 感知', () => {
     expect(expectOk(parseHostResult('codingAction', {
       sessionId: 'session-1',

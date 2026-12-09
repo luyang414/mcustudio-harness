@@ -22,11 +22,16 @@ it('round-trips a board proposal as part of its parsed netlist and validates its
     boardName: 'START', boardRevision: 'V2',
   }
   const preview = { id: 'preview', status: 'ready', fileName: 'board.NET', componentCount: 2, netCount: 1 }
+  const receipt = { name: 'START', revision: 'V2', componentRef: 'U18' }
   const parse = (boardImport: unknown) => parseSnapshot({ ...base, coding: { ...base.coding, boardImport } })
   expect(expectOk(parse(preview)).coding?.boardImport).toEqual(preview)
   expect(expectOk(parse({ ...preview, bindingProposal })).coding?.boardImport).toEqual({ ...preview, bindingProposal })
+  expect(expectOk(parse({ ...preview, savedBinding: receipt })).coding?.boardImport).toEqual({ ...preview, savedBinding: receipt })
   for (const change of [{ id: 'preview' }, { detailsRevision: null }, { boardName: ' ' }, { target: { ...bindingProposal.target, selector: 1 } }]) {
     expect(parse({ ...preview, bindingProposal: { ...bindingProposal, ...change } }).ok).toBe(false)
+  }
+  for (const change of [{ name: ' ' }, { revision: '' }, { componentRef: 'U18\n' }, { name: 1 }]) {
+    expect(parse({ ...preview, savedBinding: { ...receipt, ...change } }).ok).toBe(false)
   }
 })
 

@@ -10,7 +10,7 @@ import { codingTurnChangesDiffResultAt, codingTurnChangesListAt, codingTurnChang
 import { codingAttachmentErrorAt, codingAttachmentResultAt, codingAttachmentUploadAt, type CodingAttachmentError, type CodingAttachmentResult, type CodingAttachmentUpload } from './coding-attachments.js'
 import { workspaceFileRequestAt, workspaceFileResultAt, type WorkspaceFileRequest, type WorkspaceFileResult } from './workspace-files.js'
 import { codingKnowledgeRequestAt, codingKnowledgeResultAt, type CodingKnowledgeRequest, type CodingKnowledgeResult } from './coding-knowledge.js'
-import { BOARD_IMPORT_CHUNK_BYTES, BOARD_SOURCE_LIMIT, codingBoardImportChunkAt, type CodingBoardImportChunk } from './coding-board-import.js'
+import { BOARD_IMPORT_CHUNK_BYTES, BOARD_SOURCE_LIMIT, codingBoardBindingReceiptAt, codingBoardImportChunkAt, type CodingBoardImportChunk } from './coding-board-import.js'
 import type { ProviderRequest, ProviderResponse } from './provider.js'
 import type { ModelMetadataOverride } from './model-overrides.js'
 import {
@@ -56,6 +56,7 @@ export const HOST_METHODS = [
   'codingTurnChangesDiff',
   'codingAttachment',
   'codingBoardImportChunk',
+  'codingBoardBindingSaved',
   'workspaceFiles',
   'codingKnowledge',
   'decide',
@@ -118,6 +119,8 @@ export interface MethodParams {
   readonly codingTurnChangesDiff: CodingActionContext & { readonly seq: number; readonly index: number }
   readonly codingAttachment: CodingAttachmentRequest
   readonly codingBoardImportChunk: { readonly context: CodingActionContext; readonly id: string; readonly index: number }
+  readonly codingBoardBindingSaved: { readonly context: CodingActionContext; readonly proposalId: string
+    readonly name: string; readonly revision: string; readonly componentRef: string }
   readonly workspaceFiles: WorkspaceFileRequest
   readonly codingKnowledge: CodingKnowledgeRequest
   readonly decide: {
@@ -170,6 +173,7 @@ export interface MethodResults {
   readonly codingTurnChangesDiff: CodingTurnChangesDiffResult | undefined
   readonly codingAttachment: CodingAttachmentResult
   readonly codingBoardImportChunk: CodingBoardImportChunk
+  readonly codingBoardBindingSaved: { readonly retired: boolean }
   readonly workspaceFiles: WorkspaceFileResult
   readonly codingKnowledge: CodingKnowledgeResult
   readonly decide: boolean
@@ -319,6 +323,14 @@ function paramsOf(method: HostMethod, params: unknown): MethodParams[HostMethod]
       const row = recordAt(params, 'params')
       return { context: codingContextAt(row['context'], 'params.context'), id: idAt(row['id'], 'params.id'),
         index: intAt(row['index'], 'params.index', { min: 0, max: Math.ceil(BOARD_SOURCE_LIMIT / BOARD_IMPORT_CHUNK_BYTES) - 1 }) }
+    }
+    case 'codingBoardBindingSaved': {
+      const row = recordAt(params, 'params')
+      return {
+        context: codingContextAt(row['context'], 'params.context'),
+        proposalId: idAt(row['proposalId'], 'params.proposalId'),
+        ...codingBoardBindingReceiptAt(row, 'params'),
+      }
     }
     case 'codingQuery': return codingQueryAt(params, 'params')
     case 'codingChanges': return codingContextAt(params, 'params')
@@ -497,6 +509,10 @@ function resultOf(method: HostMethod, value: unknown): MethodResults[HostMethod]
     case 'codingKnowledge': return codingKnowledgeResultAt(value)
     case 'codingAttachment': return codingAttachmentResultAt(value)
     case 'codingBoardImportChunk': return codingBoardImportChunkAt(value, 'result')
+    case 'codingBoardBindingSaved': {
+      const record = recordAt(value, 'result')
+      return { retired: boolAt(presentAt(record, 'retired', 'result'), 'result.retired') }
+    }
     case 'codingAction': {
       const record = recordAt(value, 'result')
       const attachmentError = optionalAt(record['attachmentError'], 'result.attachmentError', codingAttachmentErrorAt)

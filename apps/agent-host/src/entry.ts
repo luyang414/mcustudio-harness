@@ -240,6 +240,16 @@ export function runHostProcess(options: HostProcessOptions): HostProcessHandle {
         if (chunk === undefined) throw new RpcError('not-found', 'Netlist preview is no longer available')
         return chunk
       }
+      case 'codingBoardBindingSaved': {
+        const input = parsed.value as MethodParams['codingBoardBindingSaved']
+        const snapshot = current.snapshot()
+        if (hello === undefined || !matchesCodingContext(hello.hostInstanceId, snapshot.coding, input.context)
+          || snapshot.session.status !== 'ready') return { retired: false }
+        const retired = (current as Partial<CodingService>).boardBindingSaved?.(input.proposalId, {
+          name: input.name, revision: input.revision, componentRef: input.componentRef,
+        }) === true
+        return { retired }
+      }
       case 'codingAction': {
         const input = parsed.value as CodingAction
         const snapshot = current.snapshot()

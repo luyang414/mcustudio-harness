@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { boardDigest, loadBoardNetlist, loadBoardReport, type BoardNetlistSource, type BoardReportSource } from '@mcustudio/board'
-import type { CodingBoardBindingProposal } from '@mcustudio/desktop-protocol'
+import type { CodingBoardBindingProposal, CodingBoardBindingReceipt } from '@mcustudio/desktop-protocol'
 import type { KnowledgeSkillStore } from '@mcustudio/desktop-host/knowledge'
 import type { ProjectBuildTarget } from '../project-details.js'
 import { emptyBoardImportFields, reviewBoardImport, suggestBoardComponent } from './preview.js'
@@ -21,6 +21,7 @@ interface BoardImportDependencies {
     isCurrent: () => boolean
     canSave?: () => boolean
     proposal?: CodingBoardBindingProposal
+    saved?: (binding: CodingBoardBindingReceipt) => Promise<void> | void
   }>
 }
 
@@ -33,6 +34,7 @@ export function registerBoardImportIpc(ipc: BoardImportIpc, deps: BoardImportDep
     isCurrent?: () => boolean
     canSave?: () => boolean
     proposal?: CodingBoardBindingProposal
+    saved?: (binding: CodingBoardBindingReceipt) => Promise<void> | void
   }
   const boardDrafts = new WeakMap<Electron.WebContents, BoardDraft>()
   const proposalDrafts = new WeakMap<Electron.WebContents, BoardDraft>()
@@ -126,7 +128,7 @@ export function registerBoardImportIpc(ipc: BoardImportIpc, deps: BoardImportDep
     if (pending === undefined) boardPickers.add(event.sender)
     else pendingProposals.set(event.sender, pending)
     try {
-      const { source, isCurrent, canSave, proposal } = await deps.sessionSource(event, input['context'], input['id'], ctx.projectRoot, proposalId)
+      const { source, isCurrent, canSave, proposal, saved } = await deps.sessionSource(event, input['context'], input['id'], ctx.projectRoot, proposalId)
       boardContext(event, { ...ctx })
       if (!isCurrent() || pending !== undefined && pendingProposals.get(event.sender) !== pending) {
         throw new Error('会话或网表预览已切换。')
@@ -139,6 +141,7 @@ export function registerBoardImportIpc(ipc: BoardImportIpc, deps: BoardImportDep
         && previous.report?.scope === 'document' ? previous.report : undefined
       const draft: BoardDraft = { id: randomUUID(), projectRoot: ctx.projectRoot, source, isCurrent,
         ...(canSave === undefined ? {} : { canSave }), ...(proposal === undefined ? {} : { proposal }),
+        ...(saved === undefined ? {} : { saved }),
         ...(report === undefined ? {} : { report }),
       }
       const view = boardDraftView(draft, ctx)
@@ -178,7 +181,7 @@ export function registerBoardImportIpc(ipc: BoardImportIpc, deps: BoardImportDep
     }
     return view
   })
-  ipc.handle('desktop:board-import-review', (event, raw: unknown) => {
+  ipc.handle('desktop:board-import-review', async (event, raw: unknown) => {
     const input = boardInput(raw)
     const ctx = boardContext(event, input)
     const draft = requireBoardDraft(event, input['id'], ctx.projectRoot)
@@ -215,6 +218,10 @@ export function registerBoardImportIpc(ipc: BoardImportIpc, deps: BoardImportDep
     const saved = saveBoardImport(draft.source, draft.report, fields, review)
     const drafts = proposal === undefined ? boardDrafts : proposalDrafts
     drafts.delete(event.sender)
+    if (draft.saved !== undefined) {
+      try { await draft.saved({ name: saved.name, revision: saved.revision, componentRef: saved.componentRef }) }
+      catch { /* 绑定已落盘；会话已切换或 Host 退出时不再补发通知。 */ }
+    }
     return { ...review, saved }
   })
   ipc.handle('desktop:board-import-discard', (event, raw: unknown) => {

@@ -32,6 +32,7 @@ export function SessionBoardImport({ sessionId }: { sessionId: string }) {
         const hostInstanceId = view.hostInstanceId
         const preview = coding?.boardImport
         if (coding === undefined || hostInstanceId === undefined || preview === undefined
+          || preview.status === 'ready' && preview.savedBinding !== undefined
           || view.snapshot?.session.status !== 'ready' || dshSessionId(coding.workspaceId, coding.sessionId) !== sessionId) {
           setActive(undefined)
           return
@@ -94,7 +95,8 @@ function SessionBoardPreview({ api, active, sessionId }: { api: BoardImportApi; 
 
   if (saved && open === undefined) return null
   if (proposal !== undefined && !dismissed) {
-    return <SessionBoardConfirmation api={api} active={active} proposal={proposal} onDismiss={() => setDismissed(true)} />
+    return <SessionBoardConfirmation api={api} active={active} proposal={proposal} onDismiss={() => setDismissed(true)}
+      onSaved={() => setSaved(true)} />
   }
   return <div className={styles.sessionBoardPreview}>
     {preview.status === 'error' ? <span role="status">{preview.fileName} · {preview.message}</span> : <>
@@ -116,11 +118,12 @@ function SessionBoardPreview({ api, active, sessionId }: { api: BoardImportApi; 
   </div>
 }
 
-function SessionBoardConfirmation({ active, api, proposal, onDismiss }: {
+function SessionBoardConfirmation({ active, api, proposal, onDismiss, onSaved }: {
   active: ActivePreview
   api: BoardImportApi
   proposal: CodingBoardBindingProposal
   onDismiss(): void
+  onSaved(): void
 }) {
   const [draft, setDraft] = useState<BoardImportDraft>()
   const [review, setReview] = useState<BoardImportReview>()
@@ -185,6 +188,7 @@ function SessionBoardConfirmation({ active, api, proposal, onDismiss }: {
       if (confirm && value.saved === undefined) throw new Error('未收到板卡保存回执。')
       setReview(value)
       if (value.saved !== undefined) {
+        onSaved()
         invalidateProjectData()
         void refreshProjectData(true)
       }

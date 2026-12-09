@@ -85,7 +85,7 @@ import { executeBoundKnowledgeQuery, installedKnowledgePin, sameKnowledgePin } f
 import { SESSION_PROJECT_TOOL, sessionProjectTool } from './knowledge/session-project.js'
 import { boardContext, sessionBoardTool } from './board/session-board.js'
 import { netlistContext, previewSessionNetlist, sessionBoardBindingTool, sessionNetlistChunk, sessionNetlistTool, type SessionNetlist } from './board/session-netlist.js'
-import { boardImportPathFromText, isBoardImportPath, type CodingBoardImportChunk } from '@mcustudio/desktop-protocol'
+import { boardImportPathFromText, isBoardImportPath, type CodingBoardBindingReceipt, type CodingBoardImportChunk } from '@mcustudio/desktop-protocol'
 import type { ProjectBoard } from '@mcustudio/board'
 import { readProjectBoard } from './board/project-board.js'
 import { defaultKnowledgeReviewFile, generatorReviewFile, readKnowledgeReviews, reviewedForGenerator } from './knowledge/review.js'
@@ -200,6 +200,8 @@ function permissionRank(mode: CodingPermissionMode): number {
 export interface CodingService extends HostService {
   decide(id: string, decision: CodingApprovalDecision): boolean
   boardImportChunk(id: string, index: number): CodingBoardImportChunk | undefined
+  /** 用户在会话确认卡保存了提案绑定：收起卡片，并让当前轮改用新绑定。 */
+  boardBindingSaved(proposalId: string, receipt: CodingBoardBindingReceipt): boolean
   knowledge(input: CodingKnowledgeRequest): Promise<CodingKnowledgeResult>
   submitRequest(input: CodingSubmission): Promise<{ accepted: boolean; duplicate?: true; attachmentError?: CodingAttachmentError; skillError?: 'skill-unavailable'; submissionError?: CodingSubmissionError }>
   answerQuestion(input: CodingQuestionSubmission): Promise<{ accepted: boolean; code?: string }>
@@ -1086,6 +1088,8 @@ export function createCodingService(
   })
   const queue = new CodingSubmissionQueue(stateRoot)
   let sessionNetlist: { sessionId: string; draft: SessionNetlist } | undefined
+  /** 本轮读取过的工程板卡；轮内固定，确认卡保存后由 boardBindingSaved 刷新。 */
+  let boardTurn: { id: string; board: ProjectBoard } | undefined
   const activeNetlist = () => sessionNetlist?.sessionId === runtime.id && !disposed ? sessionNetlist.draft : undefined
   // 提供方设置：一个按需创建、与会话 binding 分离的 ModelRuntime，读 Pi 原生 auth/models 文件。
   const providerPaths: ProviderPaths = defaultProviderPaths(piAgentDir)
@@ -1749,7 +1753,6 @@ export function createCodingService(
       entry.querySha256 !== undefined && sameKnowledgePin(pin, entry)))
     const documentPins = availableKnowledgePins.length === 0 ? undefined : () => availableKnowledgePins
     let offeredGoal: Pick<CodingGoalView, 'id' | 'revision'> | null = null
-    let boardTurn: { id: string; board: ProjectBoard } | undefined
     mkdirSync(dirname(runtime.file), { recursive: true })
     eventStore = eventStore ?? SemanticEventStore.open(join(stateRoot, 'events'))
     let preparedJobs: BackgroundJobManager | undefined
@@ -2041,7 +2044,8 @@ export function createCodingService(
             workspaceRoot, store: knowledgeStore, current, canPrepare,
             publish(draft, bindingProposal) {
               if (!canPrepare() || current() !== draft || draft.view.status !== 'ready') return false
-              sessionNetlist = { sessionId: runtime.id, draft: { ...draft, view: { ...draft.view, bindingProposal } } }
+              const { savedBinding: _saved, ...view } = draft.view
+              sessionNetlist = { sessionId: runtime.id, draft: { ...draft, view: { ...view, bindingProposal } } }
               notify()
               return true
             },
@@ -2975,6 +2979,18 @@ export function createCodingService(
     boardImportChunk(id, index) {
       const draft = activeNetlist()
       return draft?.view.id === id ? sessionNetlistChunk(draft, index) : undefined
+    },
+    boardBindingSaved(proposalId, receipt) {
+      const draft = activeNetlist()
+      if (draft?.view.status !== 'ready' || draft.view.bindingProposal?.id !== proposalId) return false
+      const { bindingProposal: _proposal, ...view } = draft.view
+      sessionNetlist = { sessionId: runtime.id, draft: { ...draft, view: { ...view, savedBinding: receipt } } }
+      // The user confirmed this binding through the session card, so the running turn
+      // adopts it instead of continuing with the pre-save (often unbound) snapshot.
+      const turnId = execution.run?.turnId
+      if (turnId !== undefined) boardTurn = { id: turnId, board: readProjectBoard(workspaceRoot) }
+      notify()
+      return true
     },
     async knowledge(input) {
       const owner = runtime.handle

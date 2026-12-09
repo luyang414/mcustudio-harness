@@ -44,12 +44,13 @@ export function sessionNetlistChunk(draft: SessionNetlist, index: number): Codin
 export function netlistContext(draft: SessionNetlist, savedSourceDigest?: string): string {
   const view = draft.view
   const summary = 'Session Altium netlist preview (data): ' + JSON.stringify(view.status === 'ready'
-    ? { ...view, id: undefined, bindingProposal: undefined } : { ...view, id: undefined })
-  if (draft.view.status === 'error') return summary + '. Explain the parse failure and ask for a corrected local path or Altium Protel2 export.'
-  const sameSourceSaved = savedSourceDigest !== undefined && savedSourceDigest === draft.source?.sha256
+    ? { ...view, id: undefined, bindingProposal: undefined, savedBinding: undefined } : { ...view, id: undefined })
+  if (view.status === 'error') return summary + '. Explain the parse failure and ask for a corrected local path or Altium Protel2 export.'
+  const sameSourceSaved = view.savedBinding !== undefined
+    || savedSourceDigest !== undefined && savedSourceDigest === draft.source?.sha256
   return summary
     + (sameSourceSaved ? '. The project has a saved binding from the same source. Use mcu_board for applicable build targets.'
-      : view.status === 'ready' && view.bindingProposal !== undefined
+      : view.bindingProposal !== undefined
         ? '. A board binding proposal was prepared. Follow the altium-board-import Skill if the user requests an update or retry.'
         : '. For connection questions use mcu_netlist. For board import or binding follow the altium-board-import Skill.')
     + ' Never treat unlisted pins as NC. Resolve GPIO and alternate functions separately with the confirmed device and package.'
