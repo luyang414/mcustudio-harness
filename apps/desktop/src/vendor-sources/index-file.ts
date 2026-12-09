@@ -39,7 +39,8 @@ export function parseVendorIndex(value: unknown): readonly VendorIndexEntry[] {
 export function readVendorIndex(file: string): readonly VendorIndexEntry[] {
   try {
     return parseVendorIndex(JSON.parse(readFileSync(file, 'utf8')))
-  } catch {
+  } catch (error) {
+    console.warn(`vendor-index.json ignored: ${error instanceof Error ? error.message : String(error)}`)
     return []
   }
 }

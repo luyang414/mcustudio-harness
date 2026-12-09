@@ -84,7 +84,7 @@ export function VendorSourcesDialog({ api, onClose }: Props) {
             <dt>{suggestion.name}</dt>
             <dd>{suggestion.repository}
               <button type="button" className={css.button} disabled={busy}
-                onClick={() => void run(() => api.add({ kind: 'https', location: suggestion.repository, label: suggestion.name }))}>添加</button>
+                onClick={() => void run(() => api.add({ kind: 'https', location: suggestion.catalog ?? suggestion.repository, label: suggestion.name }))}>添加</button>
             </dd>
           </dl>)}
         </section>}

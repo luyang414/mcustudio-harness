@@ -23,6 +23,7 @@ import { createRunTemp } from './lib/run-temp.mjs'
 import { missingEmbeddedSkillFiles, stagedEmbeddedSkills } from './lib/embeddedskills-package.mjs'
 import { cleanObsoleteDesktopArtifacts } from './lib/build-retention.mjs'
 import { cleanDesktopBuild, missingKnowledgeFiles, missingVendorSkillFiles, obsoleteKnowledgeFiles, stageDesktopAccountEnv } from './lib/desktop-pack-files.mjs'
+import { parseVendorIndex } from './lib/vendor-index.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = resolve(here, '..')
@@ -102,12 +103,7 @@ try {
 } catch (error) { fail(error.message) }
 try {
   const index = JSON.parse(readFileSync(join(stage, 'vendor-index.json'), 'utf8'))
-  if (index?.format !== 'mcustudio-vendor-index/1' || !Array.isArray(index.vendors)
-    || index.vendors.some(entry => typeof entry?.vendor !== 'string' || typeof entry?.name !== 'string'
-      || typeof entry?.repository !== 'string' || !/^https:\/\//iu.test(entry.repository)
-      || (entry.catalog !== undefined && (typeof entry.catalog !== 'string' || !/^https:\/\//iu.test(entry.catalog))))) {
-    fail('vendor-index.json is invalid')
-  }
+  parseVendorIndex(index)
 } catch (error) { fail(`vendor-index.json is invalid: ${error.message}`) }
 const obsolete = obsoleteKnowledgeFiles(stage)
 if (obsolete.length > 0) fail(`obsolete knowledge files in stage: ${obsolete.join(', ')}`)
