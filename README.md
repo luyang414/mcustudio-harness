@@ -2,15 +2,39 @@
 
 单 Agent 通用 Coding 桌面，采用 Electron、DSH React 前端与独立 Pi Host，当前处于 pre-alpha。
 
-- [产品与验收](docs/product.md)：当前需求、实际可用范围与第一版验收。
-- [工程手册](docs/engineering.md)：架构、安全、运行、测试与维护。
-- [文档标准](docs/AGENTS.md)：文档分层、事实归属与校验规则。
+## 快速开始
 
-使用 Node.js 24.23.0、pnpm 12.26.0，执行 `pnpm install --frozen-lockfile`，用 `pnpm desktop:dsh:host` 启动桌面。真实模型验收使用 OpenCode Go 的 `deepseek-v4.1-flash`（`high` 推理）；凭据从 `~/.pi/agent/auth.json` 的 `opencode-go` 项运行时读取，不打印、不写盘。命令见[开发运行](docs/development.md#开发运行)与[测试与检查](docs/testing.md#测试与检查)。
+需要 Node.js 24.23.0 与 pnpm 12.26.0。首次启动若没有可用模型，在「设置 → 提供方」配置模型提供方和 API Key。
 
-默认 DSH 入口支持工作区、文件引用和附件、真实编辑与 Diff、命令确认与输出，以及独立用户终端。Windows 安装包构建和验证见[开发运行](docs/development.md#开发运行)。贡献见 [CONTRIBUTING.md](CONTRIBUTING.md)，漏洞报告见 [SECURITY.md](SECURITY.md)。
+```powershell
+pnpm install --frozen-lockfile
+pnpm desktop:dsh:host
+```
 
-相关仓库登记见根目录 [repositories.json](repositories.json)：开发定位用，登记各仓库的 `id/name/role/status/path/url`，只含导航元数据，不含需求或设计正文。
+Windows 安装包构建和开发模式见[开发运行](docs/development.md#开发运行)。
+
+## 文档
+
+- [产品与验收](docs/product.md)：当前需求、可用范围与验收边界
+- [工程手册](docs/engineering.md)：架构、安全、开发、测试与维护
+- [文档标准](docs/AGENTS.md)：文档分层、事实归属与校验规则
+
+## 开发与验证
+
+常用命令：
+
+```powershell
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm build
+```
+
+桌面端到端测试、真实模型验收和硬件相关测试仅在用户明确要求时运行，详见[测试与检查](docs/testing.md#测试与检查)。
+
+## 贡献与安全
+
+贡献流程见 [CONTRIBUTING.md](CONTRIBUTING.md)，漏洞报告见 [SECURITY.md](SECURITY.md)。
 
 ## 许可证
 

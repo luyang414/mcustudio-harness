@@ -4,6 +4,7 @@
 .workbuddy/
 深入Agent/
 .superpowers/
+repositories.json
 docs/requirements/archive/
 
 # Tooling / build residue

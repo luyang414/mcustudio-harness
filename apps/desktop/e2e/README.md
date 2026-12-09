@@ -9,7 +9,7 @@
 - **必须在带交互图形桌面的 Windows 会话运行**（Windows runner / 本机桌面）。无图形会话或设置 `ELECTRON_RUN_AS_NODE=1` 会让 `electron.launch()` 起不了窗，表现为 `firstWindow` 超时。
 - 先构建产物：
   ```powershell
-  cd D:\WorkSpace\mcu\mcustudio-harness
+  cd <仓库根目录>
   pnpm install
   pnpm build
   pnpm desktop:dsh:build
