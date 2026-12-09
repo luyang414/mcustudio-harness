@@ -13,29 +13,22 @@ const ID = /^[a-z0-9][a-z0-9._-]{0,127}$/iu
 const VERSION = /^[0-9][0-9A-Za-z._+-]{0,63}$/u
 export const STUDIO_ASSET_CATALOG_MAX_BYTES = 2 * 1024 * 1024
 export const STUDIO_ASSET_ARCHIVE_MAX_BYTES = 512 * 1024 * 1024
-const CATALOG_BYTES = STUDIO_ASSET_CATALOG_MAX_BYTES
 const ARCHIVE_BYTES = STUDIO_ASSET_ARCHIVE_MAX_BYTES
 const LIBRARIES = new Set(['HAL', 'LL', 'STD'])
 const TOOLCHAINS = new Set(['MDK-ARM', 'IAR', 'EIDE', 'Makefile', 'CMake'])
 const TEMPLATE_KINDS = new Set(['starter', 'reference'])
-const STUDIO_ASSET_API_PATH = '/app-api/studio-assets/v1'
 const STUDIO_ASSET_ARCHIVE_PATH = /^\/app-api\/studio-assets\/v1\/releases\/\d+\/archive$/u
-export const STUDIO_ASSET_CATALOG_PATH = `${STUDIO_ASSET_API_PATH}/catalog`
 
 function loopbackHttpOrigin(url: URL | undefined): string | undefined {
   return url?.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) ? url.origin : undefined
 }
 
 function allowedNetworkUrl(url: URL, catalogUrl: URL | undefined): boolean {
-  return url.username === '' && url.password === ''
+  return url.username === '' && !url.href.includes('@')
     && (url.protocol === 'https:' || (url.protocol === 'http:' && url.origin === catalogUrl?.origin))
 }
 
 function resolveArchiveUrl(url: string, catalogUrl: URL | undefined): URL {
-  if (catalogUrl?.pathname.endsWith(STUDIO_ASSET_CATALOG_PATH) && url.startsWith(`${STUDIO_ASSET_API_PATH}/`)) {
-    const prefix = catalogUrl.pathname.slice(0, -STUDIO_ASSET_CATALOG_PATH.length)
-    return new URL(`${prefix}${url}`, catalogUrl)
-  }
   return new URL(url, catalogUrl)
 }
 
@@ -243,26 +236,6 @@ export function parseRemoteStudioAssetEntry(value: unknown, catalogUrl: URL): St
   return entry
 }
 
-export function parseStudioAssetCatalog(input: unknown, catalogUrl?: URL): readonly StudioAssetCatalogEntry[] {
-  const { format, entries } = record(input)
-  if (format !== 'studio-asset-catalog/1' || !Array.isArray(entries)) throw new Error('资源目录格式无效')
-  const rows = new Map<string, StudioAssetCatalogEntry>()
-  for (const value of entries) {
-    const entry = entryAt(value, catalogUrl)
-    if (entry === undefined) continue
-    const key = JSON.stringify([entry.kind, entry.assetId, entry.version])
-    const previous = rows.get(key)
-    if (previous !== undefined) {
-      if (previous.contentFingerprint !== entry.contentFingerprint || previous.archive.sha256 !== entry.archive.sha256) {
-        throw new Error(`资源目录存在版本冲突 ${entry.kind}:${entry.assetId}@${entry.version}`)
-      }
-      continue
-    }
-    rows.set(key, entry)
-  }
-  return [...rows.values()]
-}
-
 function receiveResource(
   url: URL,
   catalogUrl: URL,
@@ -320,54 +293,6 @@ function receiveResource(
     }
     throw new Error('资源重定向次数超过限制')
   })()
-}
-
-const STUDIO_ASSET_CATALOG_TIMEOUT_MS = 60_000
-
-/** 在线目录请求允许的最大重试次数（初次失败后再重试 3 次）。 */
-const STUDIO_ASSET_CATALOG_RETRIES = 3
-
-/** 只有“可能瞬时恢复”的失败才重试：超时、连接/网络错误、5xx。4xx 与解析错误不重试。 */
-function catalogRetryable(error: unknown): boolean {
-  if (error instanceof DOMException) return error.name === 'TimeoutError' || error.name === 'AbortError'
-  if (error instanceof Error) {
-    const code = (error as NodeJS.ErrnoException).code ?? ''
-    return ['ETIMEDOUT', 'ECONNRESET', 'ECONNREFUSED', 'EAI_AGAIN', 'ENOTFOUND', 'EPIPE', 'UND_ERR_CONNECT_TIMEOUT']
-      .includes(code) || /资源下载长时间无进度|fetch failed|network|socket hang up|连接|超时/iu.test(error.message)
-      || /资源源不可用 \(5\d\d\)/u.test(error.message)
-  }
-  return false
-}
-
-export async function fetchStudioAssetCatalog(url: URL, fetcher = fetch): Promise<readonly StudioAssetCatalogEntry[]> {
-  let lastError: unknown
-  for (let attempt = 0; attempt <= STUDIO_ASSET_CATALOG_RETRIES; attempt += 1) {
-    try {
-      return await fetchStudioAssetCatalogOnce(url, fetcher)
-    } catch (error) {
-      lastError = error
-      if (attempt === STUDIO_ASSET_CATALOG_RETRIES || !catalogRetryable(error)) {
-        if (error instanceof DOMException && error.name === 'TimeoutError') {
-          throw new Error('读取知识库目录超时，请稍后重试。', { cause: error })
-        }
-        throw error
-      }
-    }
-  }
-  throw lastError
-}
-
-async function fetchStudioAssetCatalogOnce(url: URL, fetcher: typeof fetch): Promise<readonly StudioAssetCatalogEntry[]> {
-  const chunks: Uint8Array[] = []
-  const request = new URL(url)
-  if (request.pathname.endsWith(STUDIO_ASSET_CATALOG_PATH)) request.searchParams.set('archiveFormats', '7z,zip')
-  const size = await receiveResource(request, url, CATALOG_BYTES, STUDIO_ASSET_CATALOG_TIMEOUT_MS, fetcher, async chunk => { chunks.push(chunk) })
-  const body = JSON.parse(Buffer.concat(chunks, size).toString('utf8')) as unknown
-  const { code, msg, data } = record(body)
-  if (code !== undefined && code !== 200) {
-    throw new Error(`后台资源目录请求失败 (${String(code)})${typeof msg === 'string' && msg !== '' ? ` ${msg}` : ''}`)
-  }
-  return parseStudioAssetCatalog(data ?? body, url)
 }
 
 /** 调用方拥有临时目录；目录 URL 用于解析附件固定地址。 */

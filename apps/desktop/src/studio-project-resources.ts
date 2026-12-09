@@ -8,10 +8,8 @@ import {
   type InstalledKnowledgeSkill,
   type InstalledTemplate,
   type KnowledgeSkillStore,
-  type ProjectGeneratorManifest,
 } from '@mcustudio/desktop-host/knowledge'
 import { prepareKnowledgeSkillInstall, type DownloadedKnowledgeSkill, type PreparedKnowledgeSkillInstall } from './knowledge-install.js'
-import { extractTemplateZip } from './knowledge-zip.js'
 import type { KnowledgeSkillInstallPreview } from './knowledge-skills-contract.js'
 
 export interface PreparedKnowledgePackage extends PreparedKnowledgeSkillInstall {
@@ -25,14 +23,6 @@ export function resolveInstalledTemplate(
   pin: { readonly id: string; readonly version: string; readonly contentFingerprint: string },
 ): InstalledTemplate {
   return store.resolve(pin.id, pin.version, pin.contentFingerprint)
-}
-
-/** 只返回生成器需要的清单投影；审阅记录由调用方在 plan/create 前复核。 */
-export function generatorManifestOf(
-  store: TemplateStore,
-  pin: { readonly id: string; readonly version: string; readonly contentFingerprint: string },
-): ProjectGeneratorManifest {
-  return store.resolve(pin.id, pin.version, pin.contentFingerprint).generatorManifest
 }
 
 /** 包装知识包的验包动作，并暴露包内唯一 SDK 根目录。 */
@@ -53,15 +43,6 @@ export function prepareKnowledgePackage(
       },
     }),
   }
-}
-
-/** 解包模板 ZIP 并按清单登记到用户级模板库。调用方负责归档 SHA-256 校验。 */
-export function extractAndInstallTemplate(
-  store: TemplateStore,
-  zipFile: string,
-  destination: string,
-): InstalledTemplate {
-  return store.install(extractTemplateZip(zipFile, destination).directory)
 }
 
 export type { InstalledKnowledgeSkill }
