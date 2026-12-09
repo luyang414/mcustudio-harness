@@ -126,6 +126,20 @@
   justify-content: space-between;
 }
 
+.vendorBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin: 4px 0 2px;
+}
+
+.filterLabel {
+  color: var(--ink-2);
+  font-size: var(--mcu-font-caption, 12px);
+  font-weight: 600;
+}
+
 .tabs {
   display: flex;
   flex-wrap: wrap;
@@ -285,6 +299,23 @@
   padding: 60px 0;
   color: var(--ink-2);
   text-align: center;
+}
+
+.emptyPanel {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  margin-top: 8px;
+  padding: 28px;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius);
+  background: var(--field);
+  text-align: center;
+}
+
+.emptyPanel p {
+  margin: 0;
+  color: var(--ink-2);
 }
 
 @container (max-width: 640px) {

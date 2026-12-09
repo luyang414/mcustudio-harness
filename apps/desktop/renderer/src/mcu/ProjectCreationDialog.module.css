@@ -73,6 +73,13 @@
   border: 0;
 }
 
+.section > h3 {
+  margin: 0 0 8px;
+  color: var(--ink);
+  font-size: var(--mcu-font-secondary, 13px);
+  font-weight: 600;
+}
+
 .legend {
   padding: 0 0 2px;
   color: var(--ink);
@@ -105,6 +112,61 @@
   color: var(--ink);
   font: inherit;
   font-size: var(--mcu-font-secondary, 13px);
+}
+
+.vendorForm {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  gap: 12px;
+  align-items: end;
+}
+
+.vendorForm label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  color: var(--ink-2);
+  font-size: var(--mcu-font-caption, 12px);
+}
+
+.vendorForm input,
+.vendorForm select {
+  min-width: 0;
+  min-height: var(--mcu-control, 28px);
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--field);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--mcu-font-secondary, 13px);
+}
+
+.sourceList {
+  display: grid;
+  gap: 8px;
+}
+
+.sourceRow {
+  padding: 10px 12px;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius);
+  background: var(--field);
+}
+
+.sourceRow .summary {
+  padding: 0;
+  grid-template-columns: max-content minmax(0, 1fr);
+}
+
+.sourceRow .actions {
+  margin-top: 8px;
+}
+
+.filterLabel {
+  color: var(--ink-2);
+  font-size: var(--mcu-font-caption, 12px);
+  font-weight: 600;
 }
 
 .pathRow {
@@ -254,7 +316,8 @@
 }
 
 @media (max-width: 680px) {
-  .grid {
+  .grid,
+  .vendorForm {
     grid-template-columns: 1fr;
   }
 }

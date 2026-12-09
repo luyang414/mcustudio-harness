@@ -86,7 +86,7 @@ describe('vendor catalog registry', () => {
     const registry = new VendorCatalogRegistry(store)
     const view = await registry.refresh()
     expect(view.sources).toMatchObject([{ sourceId: source.id, vendor: 'puya', vendorName: '普冉', status: 'ok', entryCount: 1 }])
-    expect(view.entries[0]).toMatchObject({ assetId: 'puya.py32f072e', sourceIds: [source.id] })
+    expect(view.entries[0]).toMatchObject({ assetId: 'puya.py32f072e', vendorDisplayName: '普冉', sourceIds: [source.id] })
     const entry = await registry.find({ kind: 'knowledge', skillId: 'kb-mcu-puya-py32f072e', version: '0.1.42', contentFingerprint: `sha256:${'a'.repeat(64)}` })
     expect(entry?.sourceIds).toEqual([source.id])
     const destination = join(root, 'copy.7z')

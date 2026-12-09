@@ -29,10 +29,11 @@ function mergeRows(catalogs: readonly LoadedSource[]): VendorCatalogRow[] {
       const identity = JSON.stringify([entry.kind, entry.assetId, entry.version])
       const key = JSON.stringify([entry.kind, entry.assetId, entry.version, entry.contentFingerprint])
       const previous = rows.get(key)
+      const vendorDisplayName = entry.vendorDisplayName ?? source.catalog.vendor.name
       if (previous === undefined) {
-        rows.set(key, { ...entry, sourceIds: [source.config.id] })
+        rows.set(key, { ...entry, vendorDisplayName, sourceIds: [source.config.id] })
       } else {
-        rows.set(key, { ...previous, sourceIds: [...new Set([...previous.sourceIds, source.config.id])] })
+        rows.set(key, { ...previous, vendorDisplayName: previous.vendorDisplayName ?? vendorDisplayName, sourceIds: [...new Set([...previous.sourceIds, source.config.id])] })
       }
       const versions = fingerprints.get(identity) ?? new Set<string>()
       versions.add(entry.contentFingerprint)

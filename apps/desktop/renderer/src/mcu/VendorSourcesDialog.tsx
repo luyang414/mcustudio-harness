@@ -34,6 +34,7 @@ export function VendorSourcesDialog({ api, onClose }: Props) {
   useEffect(() => {
     const element = dialog.current
     element?.showModal()
+    element?.querySelector<HTMLInputElement>('input')?.focus()
     return () => element?.close()
   }, [])
 
@@ -80,17 +81,22 @@ export function VendorSourcesDialog({ api, onClose }: Props) {
       <div className={css.sections}>
         {suggestions.length === 0 ? null : <section className={css.section}>
           <h3>推荐厂商</h3>
-          {suggestions.map(suggestion => <dl key={suggestion.vendor} className={css.summary}>
-            <dt>{suggestion.name}</dt>
-            <dd>{suggestion.repository}
-              <button type="button" className={css.button} disabled={busy}
-                onClick={() => void run(() => api.add({ kind: 'https', location: suggestion.catalog ?? suggestion.repository, label: suggestion.name }))}>添加</button>
-            </dd>
-          </dl>)}
+          <div className={css.sourceList}>
+            {suggestions.map(suggestion => <div key={suggestion.vendor} className={css.sourceRow}>
+              <dl className={css.summary}>
+                <dt>{suggestion.name}</dt>
+                <dd>{suggestion.repository}</dd>
+              </dl>
+              <div className={css.actions}>
+                <button type="button" className={css.button} disabled={busy}
+                  onClick={() => void run(() => api.add({ kind: 'https', location: suggestion.catalog ?? suggestion.repository, label: suggestion.name }))}>添加</button>
+              </div>
+            </div>)}
+          </div>
         </section>}
         <fieldset className={css.section} disabled={busy}>
           <legend className={css.legend}>添加厂商源</legend>
-          <div className={css.grid}>
+          <div className={css.vendorForm}>
             <label>类型<select value={kind} onChange={event => setKind(event.currentTarget.value as 'https' | 'directory')}>
               <option value="https">HTTPS 厂商仓</option>
               <option value="directory">本地目录</option>
@@ -109,34 +115,38 @@ export function VendorSourcesDialog({ api, onClose }: Props) {
           </div>
           <div className={css.grid}>
             <label>显示名（可选）<input value={label} maxLength={80} onChange={event => setLabel(event.currentTarget.value)} /></label>
-            <button type="submit" className={css.primary} disabled={busy || location.trim() === ''}>添加</button>
           </div>
         </fieldset>
         <section className={css.section}>
           <h3>已添加的厂商源</h3>
           {loading ? <p className={css.muted}>正在读取…</p> : null}
           {!loading && sources.length === 0 ? <p className={css.muted}>还没有厂商源。添加本地打包目录或 HTTPS 厂商仓后会显示在这里。</p> : null}
-          {sources.map(source => <dl key={source.sourceId} className={css.summary}>
-            <dt>{source.label ?? source.vendorName ?? source.vendor ?? source.sourceId}</dt>
-            <dd>
-              <span className={css.muted}>{source.location}</span>
-              <span className={css.muted}> · {statusLabel(source)}</span>
-              {source.problem === undefined ? null : <span role="alert"> · {source.problem.message}</span>}
-              <span className={css.actions}>
+          <div className={css.sourceList}>
+            {sources.map(source => <div key={source.sourceId} className={css.sourceRow}>
+              <dl className={css.summary}>
+                <dt>{source.label ?? source.vendorName ?? source.vendor ?? source.sourceId}</dt>
+                <dd>
+                  <span className={`${css.muted} ${css.path}`}>{source.location}</span>
+                  <span className={css.muted}> · {statusLabel(source)}</span>
+                  {source.problem === undefined ? null : <span role="alert"> · {source.problem.message}</span>}
+                </dd>
+              </dl>
+              <div className={css.actions}>
                 <label><input type="checkbox" checked={source.enabled} disabled={busy}
                   onChange={event => void run(() => api.update({ id: source.sourceId, enabled: event.currentTarget.checked }))} /> 启用</label>
                 <button type="button" className={css.button} disabled={busy}
                   onClick={() => void run(() => api.refresh())}>刷新</button>
                 <button type="button" className={css.button} disabled={busy}
                   onClick={() => void run(() => api.remove(source.sourceId))}>移除</button>
-              </span>
-            </dd>
-          </dl>)}
+              </div>
+            </div>)}
+          </div>
         </section>
       </div>
       {error === undefined ? null : <p role="alert">{error}</p>}
       <footer className={css.footer}>
         <button type="button" className={css.button} disabled={busy} onClick={onClose}>关闭</button>
+        <button type="submit" className={css.primary} disabled={busy || location.trim() === ''}>添加</button>
       </footer>
     </form>
   </dialog>

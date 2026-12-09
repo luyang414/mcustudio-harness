@@ -289,10 +289,13 @@ export function KnowledgePackagesPage({ returnToSession, assets: assetProp, proj
         }}>返回会话继续</button>}
       </div>
     </header>
-    <div className={css.tabs} role="tablist" aria-label="厂商">
-      {vendorOptions.length === 0 ? <span className={css.muted}>暂无厂商源，请先添加厂商仓库或本地目录。</span>
-        : vendorOptions.map(([id, name]) => <button key={id} className={css.tab} type="button" role="tab"
-          aria-pressed={vendor === id} onClick={() => { setVendor(id); setInstalledOnly(false) }}>{name}</button>)}
+    <div className={css.vendorBar}>
+      <span className={css.filterLabel}>厂商</span>
+      <div className={css.tabs} role="tablist" aria-label="厂商">
+        {vendorOptions.length === 0 ? <span className={css.muted}>暂无厂商源</span>
+          : vendorOptions.map(([id, name]) => <button key={id} className={css.tab} type="button" role="tab"
+            aria-pressed={vendor === id} onClick={() => { setVendor(id); setInstalledOnly(false) }}>{name}</button>)}
+      </div>
     </div>
     <div className={css.filters}>
       <div className={css.tabs} role="group" aria-label="资源类型">
@@ -311,7 +314,10 @@ export function KnowledgePackagesPage({ returnToSession, assets: assetProp, proj
     {error === undefined ? null : <p role="alert">{error}</p>}
     {catalogError === undefined ? null : <p role="alert">在线目录刷新失败。{catalogError}</p>}
     {installedError === undefined ? null : <p role="alert">本机安装状态读取失败。{installedError}</p>}
-    {missingCatalog ? <p role="alert">{MISSING_STUDIO_ASSET_CATALOG}</p> : null}
+    {missingCatalog ? <div className={css.emptyPanel}>
+      <p>{MISSING_STUDIO_ASSET_CATALOG}</p>
+      {vendorSources === undefined ? null : <button className={css.button} type="button" onClick={() => setSourcesOpen(true)}>打开厂商源管理</button>}
+    </div> : null}
     {loadingLocal ? <p role="status" className={css.muted}>正在读取本机安装状态…</p>
       : loadingOnline ? <p role="status" className={css.muted}>正在刷新在线目录…</p> : null}
     {rows.length === 0 && !loadingLocal && !loadingOnline && !missingCatalog && catalogError === undefined && installedError === undefined && hasResults ? <div className={css.empty}>
