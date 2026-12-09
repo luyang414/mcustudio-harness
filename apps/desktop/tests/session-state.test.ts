@@ -5,6 +5,7 @@ import { afterEach, expect, it } from 'vitest'
 import { codingFixture } from '../../agent-host/tests/coding-fixture.js'
 import {
   applySessionState,
+  forgetSessionState,
   hasArchiveActivity,
   mutateSessionState,
   readSessionState,
@@ -147,6 +148,15 @@ it('writeSessionState 落盘前清洗非法项与交集', () => {
     pinnedSessionIds: ['w:1'],
     archivedSessionIds: ['w:2'],
   })
+})
+
+it('forgetSessionState 删除置顶和归档残留并持久化', () => {
+  const root = temporaryRoot('session-state-forget-')
+  writeSessionState(root, { pinnedSessionIds: ['w:a', 'w:b'], archivedSessionIds: ['w:b', 'w:c'] })
+  expect(forgetSessionState(root, 'w:b')).toEqual({ pinnedSessionIds: ['w:a'], archivedSessionIds: ['w:c'] })
+  expect(readSessionState(root)).toEqual({ pinnedSessionIds: ['w:a'], archivedSessionIds: ['w:c'] })
+  // Missing ids leave the file and result unchanged.
+  expect(forgetSessionState(root, 'w:missing')).toEqual({ pinnedSessionIds: ['w:a'], archivedSessionIds: ['w:c'] })
 })
 
 it('mutateSessionState 读-改-写并持久化每次结果', () => {

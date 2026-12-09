@@ -113,3 +113,15 @@ export function mutateSessionState(dataRoot: string, action: SessionStateAction,
   // 与 writeSessionState 的清洗结果保持一致，避免返回未落盘内容。
   return sanitizeSessionState(next)
 }
+
+/** 会话删除后同时移除置顶/归档残留，避免重建同名 id 时继承旧状态。 */
+export function forgetSessionState(dataRoot: string, sessionId: string): SessionState {
+  const before = readSessionState(dataRoot)
+  const next = {
+    pinnedSessionIds: before.pinnedSessionIds.filter(id => id !== sessionId),
+    archivedSessionIds: before.archivedSessionIds.filter(id => id !== sessionId),
+  }
+  if (next.pinnedSessionIds.length !== before.pinnedSessionIds.length
+    || next.archivedSessionIds.length !== before.archivedSessionIds.length) writeSessionState(dataRoot, next)
+  return sanitizeSessionState(next)
+}

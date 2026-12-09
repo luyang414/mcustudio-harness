@@ -1274,6 +1274,62 @@ describe('DSH transport actions', () => {
     } finally { stop.abort(); carrier.dispose() }
   })
 
+  it('hides unavailable workspace registrations from the DSH workspace list', async () => {
+    const entries = [
+      { workspaceId: 'ws-missing', path: 'C:/missing', title: 'Missing', unavailable: true },
+      { workspaceId: 'ws-b', path: 'C:/b', title: 'B', sessions: [] },
+    ]
+    const carrier = createDshTransport({ getView: async () => view(coding), onView: () => () => {},
+      listWorkspaces: async () => entries, codingAction: async () => ({ sessionId: coding.sessionId }) })
+    const stop = new AbortController()
+    try {
+      const stream = carrier.rpc.open('/api', 'workspace/follow', {}, stop.signal)
+      const frame = (await stream.next()).value as { type: string; value: { items: { workspaceId: string }[] } }
+      expect(frame.type).toBe('baseline')
+      expect(frame.value.items.map(item => item.workspaceId)).toEqual(['ws-b', 'ws-a'])
+      await stream.return(undefined)
+    } finally { stop.abort(); carrier.dispose() }
+  })
+
+  it('deletes a session only after the Host accepts the active workspace request', async () => {
+    const deleteSession = vi.fn(async () => true)
+    const workspaces = [{ workspaceId: 'ws-a', path: 'C:/a', title: 'A',
+      sessions: [{ id: 'same-session', name: 'Current' }, { id: 'removed-session', name: 'Removed' }] }]
+    const carrier = createDshTransport({ getView: async () => view(coding), onView: () => () => {},
+      listWorkspaces: async () => workspaces, deleteSession, codingAction: async () => ({ sessionId: coding.sessionId }) })
+    try {
+      await carrier.ready
+      expect(await carrier.rpc.call('/api', 'session/delete', { args: { sessionId: 'ws-a:removed-session' } }))
+        .toMatchObject({ ok: true, value: { deleted: true } })
+      expect(deleteSession).toHaveBeenCalledExactlyOnceWith('ws-a:removed-session')
+      deleteSession.mockResolvedValueOnce(false)
+      expect(await carrier.rpc.call('/api', 'session/delete', { args: { sessionId: 'ws-a:removed-session' } }))
+        .toMatchObject({ ok: false, error: { message: expect.stringContaining('无法删除该会话') } })
+    } finally { carrier.dispose() }
+  })
+
+  it('retires session rows that disappear from the active workspace', async () => {
+    let push: ((next: DesktopView) => void) | undefined
+    const sessions = [{ id: 'same-session', name: 'Current' }, { id: 'removed-session', name: 'Removed' }]
+    const carrier = createDshTransport({
+      getView: async () => view({ ...coding, sessions }),
+      onView: listener => { push = listener; return () => {} },
+      codingAction: async () => ({ sessionId: coding.sessionId }),
+    })
+    const stop = new AbortController()
+    try {
+      const events = carrier.rpc.open('/api', '$events', {}, stop.signal)
+      expect((await events.next()).value).toMatchObject({ type: 'ready' })
+      push?.(view({ ...coding, sessions: [sessions[0]!] }, 2))
+      let removed: unknown
+      for (let attempt = 0; attempt < 20 && removed === undefined; attempt += 1) {
+        const frame = (await events.next()).value as { event?: string; args?: unknown }
+        if (frame.event === 'api-session/removed') removed = frame
+      }
+      expect(removed).toMatchObject({ args: ['ws-a:removed-session'] })
+    } finally { stop.abort(); carrier.dispose() }
+  })
+
   it('separates the default session of two workspaces and rejects requests from the previous one', async () => {
     let push: ((next: DesktopView) => void) | undefined
     let current: DesktopView

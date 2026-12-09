@@ -173,6 +173,8 @@ export interface CodingWorkspaceSummary {
   readonly updatedAt?: number
   /** 已从工作区列表删除、但会话仍以“未分组”展示的根；不是可重命名/删除的登记工作区。 */
   readonly detached?: boolean
+  /** 登记目录当前不可用；列表隐藏该行，避免用失效根恢复历史。 */
+  readonly unavailable?: boolean
 }
 
 /** 本地模型目录条目：来自已注册 provider 的静态快照，不等待远端刷新。 */

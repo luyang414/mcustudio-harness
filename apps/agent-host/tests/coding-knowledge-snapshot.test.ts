@@ -363,6 +363,39 @@ describe('Coding knowledge snapshot persistence', () => {
     expect(catalog.skills.map(skill => skill.name)).toContain('kb-mcu-demo-demo')
   })
 
+  it('reopens a saved session after its locked knowledge package is uninstalled', async () => {
+    const root = fixture.temp()
+    const preference = fixture.temp()
+    const store = new KnowledgeSkillStore({ root: join(preference, 'knowledge') })
+    const installed = store.install(buildSkill())
+    const installedPin = {
+      skillId: installed.skillId,
+      version: installed.version,
+      contentFingerprint: installed.contentFingerprint,
+    }
+    writeProject(root, 'DEMO-1', 'LQFP48', [installedPin])
+    const first = await fixture.open(root, undefined, { env: { MCU_PREFERENCE_DIR: preference } })
+    await first.start()
+    const id = await first.createSession('uninstalled knowledge')
+    expect(id).toBeTruthy()
+    await first.prompt('写入知识快照')
+    await first.dispose()
+
+    const referencesFile = join(preference, 'knowledge', 'references.json')
+    const references = JSON.parse(readFileSync(referencesFile, 'utf8')) as {
+      entries: { kind: string; target: string }[]
+    }
+    for (const entry of references.entries.filter(item => item.kind === 'project')) store.removeReference(entry.target, 'project')
+    expect(() => store.remove(installedPin.skillId, installedPin.version)).not.toThrow()
+
+    const reopened = await fixture.open(root, undefined, { env: { MCU_PREFERENCE_DIR: preference }, sessionId: id! })
+    await reopened.start()
+    expect(reopened.snapshot().session.status).toBe('ready')
+    expect(reopened.snapshot().coding?.knowledgeBinding).toMatchObject({
+      skills: [installedPin], problem: expect.stringContaining(installedPin.skillId),
+    })
+  })
+
   it('offers source reads without a query tool for a sources-only package', async () => {
     const root = fixture.temp()
     const preference = fixture.temp()

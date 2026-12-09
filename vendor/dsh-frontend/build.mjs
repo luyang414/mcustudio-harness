@@ -22,8 +22,9 @@ import { promptTemplateSaveOverlay } from './prompt-template-save.mjs'
 import { boardNetlistIntakeOverlay } from './board-netlist-intake.mjs'
 import { documentAttachmentsOverlay } from './document-attachments.mjs'
 import { workspaceRegistrationOverlay } from './workspace-registration.mjs'
+import { sessionDeleteOverlay } from './session-delete.mjs'
 
-const browserOverlays = [terminalDiagnosticOverlay, turnChangesHistoryOverlay, deliverableCardsOverlay, promptTemplateSaveOverlay, boardNetlistIntakeOverlay, documentAttachmentsOverlay, workspaceRegistrationOverlay]
+const browserOverlays = [terminalDiagnosticOverlay, turnChangesHistoryOverlay, deliverableCardsOverlay, promptTemplateSaveOverlay, boardNetlistIntakeOverlay, documentAttachmentsOverlay, workspaceRegistrationOverlay, sessionDeleteOverlay]
 
 const root = import.meta.dirname
 const source = join(root, 'source')
@@ -48,6 +49,8 @@ const projectCreationDialog = resolve(root, '../../apps/desktop/renderer/src/mcu
 const projectCreationDialogCss = resolve(root, '../../apps/desktop/renderer/src/mcu/ProjectCreationDialog.module.css')
 const projectSessionEntry = resolve(root, '../../apps/desktop/renderer/src/mcu/project-session-entry.ts')
 const sessionIdSource = resolve(root, '../../apps/desktop/renderer/src/adapters/desktop-client/session-id.ts')
+const sessionDeleteAction = sessionDeleteOverlay.input
+const sessionDeleteCss = resolve(root, '../../apps/desktop/renderer/src/mcu/SessionDeleteAction.module.css')
 const accountSettings = resolve(root, '../../apps/desktop/renderer/src/account/AccountSettings.tsx')
 const fontFamilyPicker = resolve(root, '../../apps/desktop/renderer/src/ui/FontFamilyPicker.tsx')
 const changesReviewPage = resolve(root, '../../apps/desktop/renderer/src/mcu/ChangesReviewPage.tsx')
@@ -55,7 +58,7 @@ const changesReviewAction = resolve(root, '../../apps/desktop/renderer/src/mcu/C
 const localGitChangesPanel = resolve(root, '../../apps/desktop/renderer/src/mcu/GitChangesPanel.tsx')
 const localGitChangesSource = resolve(root, '../../apps/desktop/renderer/src/mcu/git-changes.ts')
 const firstPartyInputs = new Set([liveCommandHook, liveContextHook, liveSubagentHook, liveSubagentSource,
-  projectView, sessionBoardImport, boardNetlistIntakeOverlay.input, documentAttachmentsOverlay.input,
+  projectView, sessionBoardImport, sessionDeleteAction, sessionDeleteCss, boardNetlistIntakeOverlay.input, documentAttachmentsOverlay.input,
   resolve(root, '../../apps/desktop/renderer/src/adapters/desktop-client/binding.ts'),
   resolve(root, '../../apps/desktop/renderer/src/mcu/BoardImportDialog.tsx'),
   resolve(root, '../../apps/desktop/renderer/src/mcu/project-store.ts'),

@@ -140,6 +140,7 @@ export interface LocalDshBridge {
   onSessionStateChanged?(listener: (state: SessionStateSnapshot) => void): () => void
   setSessionState?(input: SessionStateMutation): Promise<SessionStateSnapshot | { code: 'workspace/session-active' | 'workspace/session-archived' }>
   renameSavedSession?(input: { context: CodingActionContext; workspaceId: string; sessionId: string; name: string }): Promise<boolean>
+  deleteSession?(sessionId: string): Promise<boolean>
   listWorkspaces?(): Promise<readonly CodingWorkspaceSummary[]>
   onWorkspaceCatalogChanged?(listener: () => void): () => void
   renameWorkspace?(workspaceId: string, title: string): Promise<unknown>
@@ -877,7 +878,9 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
             request: { toolName: pending.toolName === 'exec_command' ? 'bash' : pending.toolName,
               ...(tool === undefined ? {} : { callId: tool.id }), reason, ...(canRememberBuild ? { canRememberBuild } : {}) } }
         }
+        const currentIds = new Set<string>()
         for (const row of sessionRowsFor(live.coding)) {
+          currentIds.add(row.sessionId)
           const previous = known.get(row.sessionId)
           if (previous === undefined) yield { type: 'emit', event: 'api-session/added', args: [row] }
           else {
@@ -885,6 +888,13 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
             if (row.updatedAt > previous.updatedAt) yield { type: 'emit', event: 'api-session/activity', args: [row.sessionId, row.updatedAt] }
           }
           known.set(row.sessionId, { running: row.running, updatedAt: Math.max(row.updatedAt, previous?.updatedAt ?? 0) })
+        }
+        // Deleted Sessions and workspaces whose data was removed disappear from the
+        // Host snapshot; retire their rows instead of leaving a selection that cannot open.
+        if (live.coding.sessions !== undefined) for (const sessionId of known.keys()) {
+          if (currentIds.has(sessionId)) continue
+          known.delete(sessionId)
+          yield { type: 'emit', event: 'api-session/removed', args: [sessionId] }
         }
       }
     } finally { signal.removeEventListener('abort', cleanup); cleanup() }
@@ -996,7 +1006,7 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
   }
 
   function workspaceList(coding: CodingView, catalog: readonly CodingWorkspaceSummary[]) {
-    return catalog.filter(item => item.detached !== true).map(item => {
+    return catalog.filter(item => item.detached !== true && item.unavailable !== true).map(item => {
       if (item.workspaceId === coding.workspaceId) return { ...workspaceFor(activeCoding(coding, item)), title: item.title }
       const rows = cachedRows(item)
       const createdAt = item.createdAt ?? Math.min(...(item.sessions ?? []).flatMap(row => row.createdAt === undefined ? [] : [row.createdAt]))
@@ -1740,6 +1750,21 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
           return success(stateAction === 'archive' || stateAction === 'unarchive'
             ? { archivedSessionIds: next.archivedSessionIds }
             : { pinnedSessionIds: next.pinnedSessionIds })
+        }
+        case 'session/delete': {
+          const live = liveView(current)
+          const target = request['sessionId']
+          const reference = typeof target === 'string' ? splitDshSessionId(target) : undefined
+          if (live === undefined || reference === undefined || api.deleteSession === undefined) return unavailable()
+          const directory = await streamCatalog(live, signal)
+          if (!active(live.context)) return unavailable()
+          if (!directory.items.some(item => item.workspaceId === reference.workspaceId
+            && item.sessions?.some(row => row.id === reference.sessionId))) return failure('会话不存在或已被移除。')
+          if (!await api.deleteSession(target as string)) {
+            return failure('无法删除该会话。请先切换到它所在的工作区，并保留至少一个会话。')
+          }
+          workspaceCatalogChanged()
+          return success({ deleted: true })
         }
         case 'session/rename': {
           const live = liveView(current)

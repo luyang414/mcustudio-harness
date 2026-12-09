@@ -220,6 +220,8 @@ function ProjectOverview({ overview, knowledge, sessionId }: {
   const [infoEditor, setInfoEditor] = useState<ProjectEditor>()
   const [hookBusy, setHookBusy] = useState(false)
   const [hookError, setHookError] = useState('')
+  const [clearingKnowledge, setClearingKnowledge] = useState(false)
+  const [knowledgeError, setKnowledgeError] = useState('')
   const hook = overview.projectHook
   const toggleHook = async (): Promise<void> => {
     const api = window.mcuDesktop?.mcu
@@ -242,8 +244,26 @@ function ProjectOverview({ overview, knowledge, sessionId }: {
   const toolchains = [...new Set(entries.map(entry => entry.toolchain))]
   const metadata = overview.metadata
   const mcuPins = knowledge.project.filter(pin => pin.skillId.startsWith('kb-mcu-'))
+  const missingPins = knowledge.project.filter(pin => !knowledge.installed.some(entry =>
+    entry.skillId === pin.skillId && entry.version === pin.version
+    && entry.contentFingerprint === pin.contentFingerprint && entry.problem === undefined))
   const revision = overview.detailsRevision
   const showLibrary = () => openKnowledgePackages(part ? { part, ...(sessionId === undefined ? {} : { sessionId }) } : undefined)
+  const clearMissingKnowledge = async (): Promise<void> => {
+    const api = window.mcuDesktop?.mcu
+    if (api === undefined || missingPins.length === 0) return
+    setClearingKnowledge(true)
+    setKnowledgeError('')
+    try {
+      for (const pin of missingPins) await api.knowledgeSkills.unpin({ projectRoot: overview.root, skillId: pin.skillId })
+      invalidateProjectData()
+      await refreshProjectData(true)
+    } catch (error) {
+      setKnowledgeError(errorMessage(error, '清除失效知识包锁定失败。'))
+    } finally {
+      setClearingKnowledge(false)
+    }
+  }
   const openEditor = (opener: HTMLButtonElement): void => {
     if (revision !== undefined) setEditor({ opener, revision })
   }
@@ -322,11 +342,17 @@ function ProjectOverview({ overview, knowledge, sessionId }: {
             </li>
           })}
         </ul>}
+      {missingPins.length === 0 ? null : <div className={styles.knowledgeFooter}>
+        <span className={styles.note}>已卸载版本仍保留在工程锁中；工作区仍可打开，但这些知识包不会参与本轮。</span>
+        <Button variant="ghost" size="sm" className={styles.knowledgeLink} disabled={clearingKnowledge}
+          onClick={() => void clearMissingKnowledge()}>{clearingKnowledge ? '正在清除…' : '清除失效锁定'}</Button>
+      </div>}
       {knowledge.project.length === 0 ? <div className={styles.knowledgeFooter}>
         <Button variant="ghost" size="sm" className={styles.knowledgeLink} onClick={showLibrary}>打开知识库</Button>
       </div> : null}
       {knowledge.lockProblem === undefined ? null : <p className={styles.error} role="alert">{knowledge.lockProblem}</p>}
       {knowledge.recoveryProblem === undefined ? null : <p className={styles.error} role="alert">{knowledge.recoveryProblem}</p>}
+      {knowledgeError === '' ? null : <p className={styles.error} role="alert">{knowledgeError}</p>}
     </section>
     {editor === undefined ? null : <ProjectKnowledgeDialog
       editor={editor}

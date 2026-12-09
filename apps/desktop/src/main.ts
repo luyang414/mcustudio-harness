@@ -36,7 +36,7 @@ import { notificationStatus, parseNotificationEvent, shouldShowNotification, TES
 import { captionLabels, WINDOWS_APPEARANCE_CHANNEL, WINDOWS_MENU_CHANNEL, WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.js'
 import type { MenuItemConstructorOptions } from 'electron'
 import { readSessionExport } from './session-export.js'
-import { hasArchiveActivity, mutateSessionState, readSessionState, type SessionStateAction } from './session-state.js'
+import { forgetSessionState, hasArchiveActivity, mutateSessionState, readSessionState, type SessionStateAction } from './session-state.js'
 import { inspectProjectHook, setProjectHookEnabled } from '@mcustudio/desktop-host/project-hooks'
 import { readCodingSessionCatalog, readCodingSessionEntries, renameSavedCodingSession } from '@mcustudio/desktop-host/session-catalog'
 import { bestHistoricalSessionId, codingStartupTarget, lastSessionIdFor } from './session-start.js'
@@ -1214,6 +1214,23 @@ if (!gotLock) {
         event.returnValue = undefined
       }
     })
+    // A saved DSH selection can outlive its workspace data or registration. Clear it
+    // before DSH restores a Session that no longer has history to read.
+    ipcMain.on('desktop:dsh-validate-selection', (event, sessionId: unknown) => {
+      if (!isLocalDshFrame(event, registeredFrame(event)) || typeof sessionId !== 'string') { event.returnValue = false; return }
+      const separator = sessionId.indexOf(':')
+      if (separator <= 0 || separator === sessionId.length - 1) { event.returnValue = false; return }
+      const workspaceId = sessionId.slice(0, separator)
+      const localSessionId = sessionId.slice(separator + 1)
+      const active = workspace.client.snapshot()?.coding
+      if (active?.workspaceId === workspaceId && active.sessionId === localSessionId) { event.returnValue = true; return }
+      try {
+        registry().resolveAny(workspaceId)
+        event.returnValue = readCodingSessionEntries(readableStateRoot(workspaceId)).some(row => row.id === localSessionId)
+      } catch {
+        event.returnValue = false
+      }
+    })
     const fileContext = (payload: unknown) => workspaceCodingContext(workspace.client, payload)
     /** 原生打开只认当前登记工作区或未分组会话根：允许从其他工作区的会话行打开其目录，但路径仍由该根校验。 */
     const nativeContext = (payload: unknown) => {
@@ -1811,7 +1828,10 @@ if (!gotLock) {
         ...registry().listDetached().map(entry => ({ entry, detached: true })),
       ]
       const rows = await Promise.all(entries.map(async ({ entry, detached }) => {
-        if (detached && (!existsSync(entry.path) || !statSync(entry.path).isDirectory())) return undefined
+        let available = false
+        try { available = existsSync(entry.path) && statSync(entry.path).isDirectory() }
+        catch { available = false }
+        if (!available) return detached ? undefined : { ...entry, sessions: [], unavailable: true }
         try {
           const stats = statSync(entry.path)
           const sessions = (await readCodingSessionCatalog(readableStateRoot(entry.workspaceId)))
@@ -1916,6 +1936,37 @@ if (!gotLock) {
       pushWorkspaceCatalogChange()
       pushView()
       return removed
+    })
+    ipcMain.handle('desktop:dsh-delete-session', async (event, raw: unknown) => {
+      if (!acceptingOperations || !isLocalDshFrame(event, registeredFrame(event)) || workspace.busy
+        || dataMaintenance || dataRestartPending) return false
+      if (typeof raw !== 'string') throw new Error('Invalid session deletion')
+      const separator = raw.indexOf(':')
+      if (separator <= 0 || separator === raw.length - 1) throw new Error('Invalid session deletion')
+      const workspaceId = raw.slice(0, separator)
+      const sessionId = raw.slice(separator + 1)
+      const coding = workspace.client.snapshot()?.coding
+      // Other workspaces may be open in another window; only this window's Host can delete safely.
+      if (coding === undefined || coding.workspaceId !== workspaceId) return false
+      const wasCurrent = coding.sessionId === sessionId
+      const owner = workspace.client
+      workspace.setBusy(true)
+      try {
+        if (!await owner.call('removeSession', { sessionId })) return false
+        try { forgetSessionState(dataRoot, raw) }
+        catch (error) { diagnostic('session.state-cleanup-failed', diagnosticError(error)) }
+        const next = owner.snapshot()?.coding
+        const windowId = windowIdForSender(event.sender)
+        // Host opens a replacement before returning; make DSH follow it instead of the removed row.
+        if (wasCurrent && next !== undefined && windowId !== undefined) {
+          selectSessionInWindow(windowId, next.workspaceId, next.sessionId)
+        }
+        pushWorkspaceCatalogChange()
+        pushView()
+        return true
+      } finally {
+        workspace.setBusy(false)
+      }
     })
     ipcMain.handle('desktop:dsh-pick-workspace', async (event, context: unknown) => {
       if (!isLocalDshFrame(event, registeredFrame(event)) || workspace.busy) throw new Error('Workspace chooser is busy')

@@ -399,9 +399,18 @@ if (process.argv.includes('--local-dsh-host')) {
     if (studioDesktop) contextBridge.exposeInMainWorld('mcuDesktop', Object.freeze({ mcu: api.mcu }))
     try {
       const selectionKey = 'dsh.sessions.current'
-      if (window.localStorage.getItem(selectionKey) === null) {
+      const saved = window.localStorage.getItem(selectionKey)
+      if (saved === null) {
         const initial = ipcRenderer.sendSync('desktop:dsh-initial-selection') as { sessionId?: string } | undefined
         if (initial?.sessionId !== undefined) window.localStorage.setItem(selectionKey, JSON.stringify({ sessionId: initial.sessionId }))
+      } else {
+        try {
+          const parsed = JSON.parse(saved) as { sessionId?: unknown }
+          if (typeof parsed.sessionId === 'string'
+            && ipcRenderer.sendSync('desktop:dsh-validate-selection', parsed.sessionId) === false) {
+            window.localStorage.removeItem(selectionKey)
+          }
+        } catch { window.localStorage.removeItem(selectionKey) }
       }
     } catch { /* DSH can still open without a saved selection. */ }
     syncWindowsAppearance()
@@ -451,6 +460,7 @@ if (process.argv.includes('--local-dsh-host')) {
       },
       setSessionState: (input: unknown) => ipcRenderer.invoke('desktop:dsh-session-state-set', input),
       renameSavedSession: (input: unknown): Promise<boolean> => ipcRenderer.invoke('desktop:dsh-rename-saved-session', input),
+      deleteSession: (sessionId: string): Promise<boolean> => ipcRenderer.invoke('desktop:dsh-delete-session', sessionId),
       listWorkspaces: () => ipcRenderer.invoke('desktop:dsh-workspaces'),
       onWorkspaceCatalogChanged: (listener: () => void): (() => void) => {
         const handler = () => listener()

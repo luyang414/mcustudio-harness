@@ -76,6 +76,26 @@ describe('ProjectPanelView', () => {
     expect(html).not.toContain('管理关联')
   })
 
+  it('marks an uninstalled locked knowledge package and offers to clear the stale lock', async () => {
+    const pin = { skillId: 'kb-mcu-puya-py32f072e', version: '0.1.41', contentFingerprint: 'sha256:missing' }
+    vi.stubGlobal('window', { mcuDesktop: { mcu: {
+      projectInfo: async () => ({
+        root: 'D:/work/existing', projectId: 'existing', displayName: 'Existing',
+        buildEntries: [{ path: 'MDK-ARM/demo.uvprojx', toolchain: 'MDK-ARM' }],
+        details: { hardware: { part: 'PY32F072R1BT7-E', packageName: 'LQFP64' } }, detailsRevision: null,
+      }),
+      knowledgeSkills: { list: async () => ({
+        installed: [{ ...pin, version: '0.1.42', contentFingerprint: 'sha256:installed', pinned: false, installedAt: '2026-12-02T00:00:00Z' }],
+        project: [pin], targets: [],
+      }) },
+    } } })
+    await refreshProjectData(true, true)
+    const html = renderToStaticMarkup(<ProjectPanelView />)
+    expect(html).toContain('未安装')
+    expect(html).toContain('工作区仍可打开')
+    expect(html).toContain('清除失效锁定')
+  })
+
   it.each([
     ['disabled', '未启用', '启用检查器'],
     ['enabled', '写入文件后自动检查', '停用检查器'],

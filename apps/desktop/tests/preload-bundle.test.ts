@@ -68,10 +68,16 @@ describe('sandbox preload bundle', () => {
     for (const dsh of [false, true]) {
       const bridges: Record<string, Record<string, unknown>> = {}
       const requests: unknown[][] = []
+      const syncRequests: string[] = []
+      const removedSelections: string[] = []
+      let selection = dsh ? JSON.stringify({ sessionId: 'ws-stale:session-stale' }) : null
       const netlist = new File([], 'START V2.NET')
       const netlistPath = String.raw`D:\Puya boards\START V2.NET`
       const ipcRenderer = Object.assign(new EventEmitter(), {
-        sendSync: () => undefined,
+        sendSync: (channel: string) => {
+          syncRequests.push(channel)
+          return channel === 'desktop:dsh-validate-selection' ? false : undefined
+        },
         invoke: (...args: unknown[]) => { requests.push(args); return Promise.resolve() },
       })
       const sandbox = {
@@ -81,7 +87,12 @@ describe('sandbox preload bundle', () => {
             ipcRenderer, webUtils: { getPathForFile: (file: File) => file === netlist ? netlistPath : '' } }
         },
         process: { argv: dsh ? ['--local-dsh-host', '--mcu-studio-shell'] : [], platform: 'linux', isMainFrame: true },
-        location: { protocol: 'dsh-local:', host: 'app' }, window: { localStorage: { setItem() {} } },
+        location: { protocol: 'dsh-local:', host: 'app' },
+        window: { localStorage: {
+          getItem: () => selection,
+          setItem: (_key: string, value: string) => { selection = value },
+          removeItem: (key: string) => { removedSelections.push(key); selection = null },
+        } },
         console, module: { exports: {} }, exports: {},
       }
       runInNewContext(code, sandbox, preloadEntry)
@@ -91,6 +102,8 @@ describe('sandbox preload bundle', () => {
       await (bridge['getView'] as () => Promise<unknown>)()
       expect(requests).toEqual([['desktop:get-view']])
       if (!dsh) continue
+      expect(syncRequests).toContain('desktop:dsh-validate-selection')
+      expect(removedSelections).toEqual(['dsh.sessions.current'])
 
       const paste = bridge['boardNetlistPasteText'] as (text: string, file: File) => string | undefined
       expect(paste('', netlist)).toBe(netlistPath)
