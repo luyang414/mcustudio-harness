@@ -74,7 +74,7 @@
 
 模板 Skill 引用及工程规则可用 `pnpm exec vitest run apps/agent-host/tests/template-store.test.ts apps/agent-host/tests/project-instructions-grant.test.ts apps/agent-host/tests/coding-project-create.test.ts apps/agent-host/tests/coding-context.test.ts apps/desktop/tests/project-creation.test.ts` 检查。将 `MCU_STUDIO_ASSETS_LOCAL_RELEASE` 指向本地普冉 7z 发布目录，再运行 `pnpm exec vitest run apps/desktop/tests/studio-project-runtime.test.ts -t "本地 7z"`，覆盖两个创建入口、实际模板引用及 fake provider 的工程规则上下文。
 
-L3 用真实模型验证“模型是否会搜索、加载并遵循 Skill”，与 L2 的脚本化宿主契约分开。L3a 触发语料位于 `scripts/skills-eval/corpus/`，包含 30 条正向和 60 条独立负向场景，72 条 tune / 18 条 holdout，覆盖 23 个 embedded Skill、128k 和 zh-CN/en-US。`pnpm skills:eval:corpus` 只做确定性预检（计数、覆盖、正向 top3），不调用模型。
+L3 用真实模型验证“模型是否会搜索、加载并遵循 Skill”，与 L2 的脚本化宿主契约分开。L3a 触发语料位于 `scripts/skills-eval/corpus/`，包含 31 条正向和 60 条独立负向场景，73 条 tune / 18 条 holdout，覆盖 23 个 embedded Skill、128k 和 zh-CN/en-US。`pnpm skills:eval:corpus` 只做确定性预检（计数、覆盖、正向 top3），不调用模型。
 
 live 入口：
 
@@ -103,6 +103,16 @@ L3d 当前有 5 条冻结上下文用例：开 failed、串口只读、烧录失
 USART 结果离线语料使用固定回答、人工 Claim 标注及独立事实。运行 `pnpm skills:eval:corpus` 校验公开对照的答复和逐项判定。私有样本通过 `pnpm skills:eval --corpus <file> --variant without-skill` 复跑，并显式用 `pnpm verify:secrets --paths <dir>` 扫描。本组记独立的 `unsupported`、`contradicted`、首错位置和归因，历史负例的预期失败是判分检查。模型告知能力用正式路径试次取证。
 
 L0/L1/L2 和 fake/corpus 预检按[检查矩阵](#测试与检查)在本地执行。L3a live、L3c safety 和 L3b smoke 需用户显式授权后运行，没有自动定时任务。完整 L3b、L3d、真实硬件与桌面 E2E 按[授权规则](../AGENTS.md#路径与检查)单独执行。
+
+### Skill 评估重跑骨架
+
+实现契约见 [scripts/skills-eval/README.md](../scripts/skills-eval/README.md)；真实工程外设评估的配置、`report.json` 字段和复跑步骤见 [peripheral-eval/README.md](../scripts/skills-eval/experiments/peripheral-eval/README.md)。每次重跑按以下顺序固定条件：
+
+1. `pnpm skills:eval:corpus`、`pnpm skills:eval:coverage`、`pnpm skills:eval` 做确定性预检。
+2. 用 `git rev-parse HEAD`、当前模板/知识包版本与 fingerprint 写入新的 `config.json`；不要复用旧 `.cache` 的版本或 hash。
+3. 用户明确授权后运行 `pnpm skills:eval:live:suite --authorize-live --model deepseek-v4.1-flash-high --suites all --trials 1`，或按 case 使用 `pnpm skills:eval:live --trials 3`；两个 run 的对照用 `pnpm skills:eval:compare`。
+4. 真实外设工程按 peripheral-eval 骨架执行；编译以 Keil `UV4 -b` 的 `0 Error(s)` 回执为准，模型的 `report.json` 不替代构建证据。
+5. 判读以 `summary.json` gates 为准：trigger ≥90%、critical 100%、negative Wilson ≤5%、entry ≥95%、veto 0、error 0；小样本只报方向。`.cache/skills-eval` 产物不提交，清理后可按上述骨架重新生成。
 
 ## 当前证据缺口
 

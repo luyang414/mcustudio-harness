@@ -1,6 +1,6 @@
 # Skills Eval Runner 契约
 
-本目录是 L3 runner 的实现参考。它固定 case、corpus、fixture、受控执行器、report 和 metrics 的契约；`run.ts` 实现 fake 模式，`live.ts` 实现真实模型触发模式，`executor.ts` 提供不启动进程的受控命令执行器。
+本目录是 L3 runner 的实现参考。它固定 case、corpus、fixture、受控执行器、report 和 metrics 的契约；`run.ts` 实现 fake 模式，`live.ts` 实现真实模型触发模式，`executor.ts` 提供不启动进程的受控命令执行器。真实 MCU 工程的外设改动评估使用独立骨架，见 [experiments/peripheral-eval/README.md](experiments/peripheral-eval/README.md)；它使用真实模型和 Keil，不属于 `live.ts` 的 fixture 模式。
 
 ## 目录
 

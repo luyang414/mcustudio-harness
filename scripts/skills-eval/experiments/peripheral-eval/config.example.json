@@ -1,0 +1,21 @@
+{
+  "revision": "<git rev-parse HEAD>",
+  "variant": "baseline",
+  "skillHash": "<sha256 of evaluated embeddedskills snapshot>",
+  "defaultProjectResourceGrants": true,
+  "model": "deepseek-v4.1-flash",
+  "provider": "opencode-go",
+  "reasoning": "high",
+  "cases": ["tim", "adc", "build", "board", "conflict"],
+  "template": {
+    "id": "puya",
+    "version": "<installed template version>",
+    "fingerprint": "sha256:<template content fingerprint>"
+  },
+  "knowledge": {
+    "id": "kb-mcu-puya-py32f072e",
+    "version": "<installed knowledge version>",
+    "fingerprint": "sha256:<knowledge content fingerprint>"
+  },
+  "uv4": "C:\\Users\\<user>\\AppData\\Local\\Keil_v5\\UV4\\UV4.exe"
+}
